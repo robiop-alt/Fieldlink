@@ -68,7 +68,6 @@
     ['Shot info', '.shot-info-fields', true],
     ['Waypoint camera', '.cone-settings', false],
     ['Road marshals', '.marshal-panel', false],
-    ['Terrain & elevation', '.terrain-panel', false],
     ['Reference image', '.reference-panel', false]
   ]) {
     const content = editor.querySelector(selector);
@@ -88,11 +87,23 @@
   options.className = 'studio-plan-options';
   const optionsLabel = document.createElement('summary');
   optionsLabel.textContent = 'Plan options';
+  optionsLabel.setAttribute('aria-label', 'Plan options');
+  optionsLabel.title = 'Plan options';
   const optionButtons = document.createElement('div');
   optionButtons.className = 'studio-plan-option-buttons';
   optionButtons.append($('new-plan'), $('rename-plan'), $('delete-plan'));
   options.append(optionsLabel, optionButtons);
-  bar.append(options);
+  const planGroup = document.createElement('div');
+  planGroup.className = 'studio-plan-group';
+  const planField = bar.querySelector('.field');
+  bar.prepend(planGroup);
+  planGroup.append(planField, options);
+  const actions = document.createElement('div');
+  actions.className = 'studio-bar-actions';
+  actions.append($('save-state'), $('export-plan'), $('print-plan'), details);
+  bar.append(actions);
+  const terrain = editor.querySelector('.terrain-panel');
+  if (terrain) editor.append(fold('Terrain & elevation', [terrain]));
 
   function resize() {
     requestAnimationFrame(() => requestAnimationFrame(() => {

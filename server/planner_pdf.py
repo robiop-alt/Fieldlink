@@ -631,7 +631,7 @@ def make_planner_pdf(plan):
         if point is None and _coord(shot.get("target")):
             point=shot["target"]
         solar=_sun_events(shot,point)
-        closure=_closure_path(route,cones,shot.get('simSmoothing','cinematic')) if shot.get('pdfClosureArea') is True else []
+        closure=_closure_path(route,cones,shot.get('simSmoothing','cinematic')) if shot.get('pdfClosureArea', True) is not False else []
         context=_shot_area_context(shot)
         map_height=min(280,max(95,y-360-(54 if solar else 0)-(30 if closure else 0)))
         _map(c,route,shot.get("target"),cones,marshals,M,y,PW-2*M,map_height,solar,shot.get("sketches"),shot.get("textBoxes"),closure)

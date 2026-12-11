@@ -44,6 +44,8 @@ for(const [id,selector,label] of panels){
  });
  sections.push(section);
 }
+const terrainSection=sections.find(section=>section.dataset.panel==='terrain');
+if(terrainSection)document.querySelector('.shot-editor')?.append(terrainSection);
 if(sections.length){
  const menu=document.createElement('div');menu.className='planner-fold-actions';
  const collapse=document.createElement('button');collapse.type='button';collapse.className='secondary';collapse.textContent='Collapse all';

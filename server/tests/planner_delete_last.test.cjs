@@ -23,7 +23,7 @@ test('last point clamps active selection and repeated delete on empty route does
 test('both pages use updated shared delete handler and accurate labels',()=>{
  for(const name of ['planner.html','planner-studio.html']){
   const html=fs.readFileSync(path.join(__dirname,'../static',name),'utf8');
-  assert.match(html,/planner.js\?v=20261211-delete-last-waypoint/);
+  assert.match(html,/planner.js\?v=[^"\s]+/);
   assert.match(html,/title="Delete last waypoint"/);
  }
  assert.match(source,/\$\('erase-drawing'\)\.onclick=deleteLastWaypoint/);

@@ -1951,3 +1951,16 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 @media(max-width:360px) and (orientation:portrait){
  .offset-planner #waypoint-editor .waypoint-edit-actions{grid-template-columns:32px minmax(60px,1fr) 32px 60px auto;gap:4px}
 }
+
+/* Compact translucent waypoint controls in Classic and Studio previews. */
+.offset-planner .shot-preview-view #preview-pitch-controls{
+ width:176px;gap:2px;padding:5px;background:rgba(12,29,23,.43);
+ border-color:rgba(163,198,175,.35);box-shadow:0 2px 8px #0003;
+}
+.offset-planner .shot-preview-view #preview-pitch-controls button{
+ flex:0 0 32px;width:32px;min-width:32px;min-height:32px;height:32px;
+ padding:2px 5px;background:rgba(32,61,48,.50);font-size:17px;
+}
+.offset-planner .shot-preview-view #preview-pitch-controls span{font-size:9px;min-width:0}
+.offset-planner .shot-preview-view #sim-height-quick{height:30px;min-height:30px}
+.offset-planner .shot-preview-view #preview-pitch-controls .sim-height-quick{font-size:10px;gap:2px}
