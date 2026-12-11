@@ -31,15 +31,31 @@ function mimeType(Recorder=window.MediaRecorder){
  }
  return null;
 }
-function dimensions(width,height){
- const scale=Math.min(1,1920/Math.max(1,width),1080/Math.max(1,height));
- return [Math.max(2,Math.floor(width*scale/2)*2),Math.max(2,Math.floor(height*scale/2)*2)];
+function dimensions(){return [1920,1080]}
+function frameSize(width,height){
+ const unit=Math.max(0,Math.min(width/16,height/9));
+ return [unit*16,unit*9];
+}
+function metadataLabel(info={}){
+ const text=(value,fallback)=>String(value||fallback).replace(/\s+/g,' ').slice(0,48);
+ const number=(value,suffix)=>Number.isFinite(value)?value.toFixed(1)+suffix:'—';
+ const pan=Number.isFinite(info.pan)?(info.pan%360+360)%360:null;
+ return 'Camera '+text(info.camera,'—')+' · Lens '+text(info.lens,'—')+
+  ' · Speed '+number(info.speed,' m/s')+' · Tilt '+number(info.tilt,'°')+' · Pan '+number(pan,'°');
+}
+function fitRecordingView(){
+ if(!panel.classList.contains('sim-recording'))return;
+ const bounds=panel.getBoundingClientRect();
+ const [width,height]=frameSize(bounds.width,bounds.height);
+ view.style.setProperty('--record-width',width+'px');
+ view.style.setProperty('--record-height',height+'px');
+ bridge()?.resize();
 }
 function filename(name,type){
  return (String(name||'Shot').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').trim().slice(0,100)||'Shot')+'-preview.'+(type.includes('mp4')?'mp4':'webm');
 }
 // Export the pure format helpers for browser-independent regression tests.
-window.OFFSETPreviewRecording={mimeType,dimensions,filename};
+window.OFFSETPreviewRecording={mimeType,dimensions,filename,metadataLabel,frameSize};
 
 function ready(){
  const available=!!bridge()?.viewer();
@@ -52,11 +68,11 @@ function enterClean(){
  restore=bridge()?.enter();if(!restore)return;
  clean=true;panel.classList.add('sim-clean');cleanButton.setAttribute('aria-pressed','true');
  back.hidden=false;back.textContent=session?'Stop recording':'Show controls';
- bridge().resize();
+ fitRecordingView();bridge().resize();
 }
 function leaveClean(){
- if(!clean)return;
- clearTimeout(revealTimer);clean=false;panel.classList.remove('sim-clean','sim-clean-reveal');back.hidden=true;
+ if(!clean){panel.classList.remove('sim-recording');return}
+ clearTimeout(revealTimer);clean=false;panel.classList.remove('sim-clean','sim-clean-reveal','sim-recording');back.hidden=true;
  cleanButton.setAttribute('aria-pressed','false');restore?.();restore=null;
 }
 function reveal(){
@@ -76,6 +92,12 @@ function drawFrame(state){
  const width=source.width*scale,height=source.height*scale;
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.drawImage(source,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
+ // Small camera metadata is burned into the video, independent of the UI HUD.
+ const label=metadataLabel(bridge()?.telemetry?.());
+ ctx.font='18px sans-serif';
+ const labelWidth=Math.min(canvas.width-36,ctx.measureText(label).width+20);
+ ctx.fillStyle='rgba(0,0,0,.42)';ctx.fillRect(18,16,labelWidth,30);
+ ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,28,37,canvas.width-56);
  // Credits are DOM in Cesium, so explicitly include them in the saved video.
  const attribution=credits(viewer)||'Cesium · Terrain: Re:Earth / Mapterhorn';
  const size=Math.max(11,Math.round(canvas.width/110));ctx.font=size+'px sans-serif';
@@ -107,7 +129,7 @@ function showResult(state){
  save.href=lastURL;save.download=file.name;save.target='_blank';save.rel='noopener';
  share.hidden=!navigator.canShare?.({files:[file]});
  share.onclick=async()=>{try{await navigator.share({files:[file],title:'Shot preview'})}catch(error){if(error.name!=='AbortError')message.textContent='Sharing failed. Use Download video instead.'}};
- message.textContent=(state.note?state.note+' ':'')+'Video ready. On iPad, use Save / Share video → Save to Files. Recording has no audio.';
+ message.textContent=(state.note?state.note+' ':'')+'Video ready. On iPad, use Save / Share video → Save to Files. 16:9 · 1920 × 1080 · Recording has no audio.';
  result.showModal();
 }
 async function record(){
@@ -117,10 +139,10 @@ async function record(){
  const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
-  api.prepare();session=state;enterClean();
+  api.prepare();session=state;panel.classList.add('sim-recording');enterClean();
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(session!==state)return;
-  api.prepare();
+  fitRecordingView();api.prepare();
   state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
   state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
   state.stream=state.canvas.captureStream(30);
@@ -162,6 +184,8 @@ document.addEventListener('offset:sim-stopped',()=>{if(session?.started)finish()
 document.addEventListener('offset:sim-destroying',()=>{if(session){session.note='Preview closed. The video contains a partial shot.';finish()}leaveClean()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)finish('Recording paused because the page was hidden. The video contains a partial shot.')});
 for(const name of ['offset:sim-ready','offset:preview-mode-changed'])document.addEventListener(name,ready);
+window.addEventListener('resize',fitRecordingView);
+window.visualViewport?.addEventListener('resize',fitRecordingView);
 window.addEventListener('pagehide',()=>{if(session){cleanup(session);try{session.recorder?.stop()}catch{}session=null}if(lastURL)URL.revokeObjectURL(lastURL)});
 ready();
 })();

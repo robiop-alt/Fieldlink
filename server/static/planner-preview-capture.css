@@ -16,3 +16,11 @@
 .sim-recording-save{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 12px;border:1px solid #5a7565;border-radius:8px;background:#263a31;color:#e7f2eb;text-decoration:none;font-size:13px}
 .sim-recording-result p{font-size:12px;line-height:1.5;color:#bfcebe}
 #sim-clean[hidden],#sim-record[hidden],.sim-clean-return[hidden]{display:none!important}
+
+/* Recording composition stays 16:9 on every display, with the full frame visible. */
+.offset-planner .shot-preview-panel.sim-clean.sim-recording{background:#000!important}
+.offset-planner .shot-preview-panel.sim-clean.sim-recording #shot-preview-view{
+ inset:auto!important;left:50%!important;top:50%!important;
+ width:var(--record-width)!important;height:var(--record-height)!important;
+ transform:translate(-50%,-50%)!important;max-width:none!important;max-height:none!important;
+}

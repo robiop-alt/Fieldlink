@@ -7,7 +7,8 @@ function setup({supported=true,failEncoder=false,failStart=false}={}){
  const nodes=[],events=new Map(),timers=new Map();let timerId=0,render=null,recorder,restored=0,plays=0,stops=0,trackStops=0;
  const texts=[];
  class Element{
-  constructor(tag='div'){this.tag=tag;this.hidden=false;this.disabled=false;this.listeners={};this.children=[];this.attributes={};const set=new Set();this.classList={add:(...v)=>v.forEach(x=>set.add(x)),remove:(...v)=>v.forEach(x=>set.delete(x)),contains:x=>set.has(x)};nodes.push(this)}
+  constructor(tag='div'){this.style={setProperty(){}};this.tag=tag;this.hidden=false;this.disabled=false;this.listeners={};this.children=[];this.attributes={};const set=new Set();this.classList={add:(...v)=>v.forEach(x=>set.add(x)),remove:(...v)=>v.forEach(x=>set.delete(x)),contains:x=>set.has(x)};nodes.push(this)}
+  getBoundingClientRect(){return {width:1536,height:1000}}
   append(...children){this.children.push(...children)} prepend(...children){this.children.unshift(...children)}
   setAttribute(k,v){this.attributes[k]=v} addEventListener(k,fn){this.listeners[k]=fn}
   click(){return this.listeners.click?.()} showModal(){this.open=true} close(){this.open=false;this.listeners.close?.()} pause(){}
@@ -26,7 +27,7 @@ function setup({supported=true,failEncoder=false,failStart=false}={}){
   stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['video'],{type:this.mimeType})});this.onstop?.()}
  }
  const viewer={scene:{canvas:new Canvas(),postRender:{addEventListener(fn){render=fn;return ()=>{render=null}}}},bottomContainer:{innerText:'Google Maps · Google · Airbus',querySelectorAll(){return []}}};
- const bridge={viewer:()=>viewer,plan:()=>({points:[[1,2],[2,3]],total:20,shot:{title:'Grønne Fingre'}}),prepare(){},isPlaying:()=>false,
+ const bridge={telemetry:()=>({camera:'DJI Inspire 3',lens:'35 mm',speed:3,tilt:-4.5,pan:265}),viewer:()=>viewer,plan:()=>({points:[[1,2],[2,3]],total:20,shot:{title:'Grønne Fingre'}}),prepare(){},isPlaying:()=>false,
   enter:()=>()=>{restored++},resize(){},play(){plays++},stop(){stops++},status(text){texts.push(text)}};
  const document={hidden:false,createElement:tag=>tag==='canvas'?new Canvas():new Element(tag),getElementById:()=>view,querySelector:()=>panel,body:new Element(),addEventListener(k,fn){events.set(k,fn)}};
  const window={OFFSETPlannerPresentation:bridge,MediaRecorder:Recorder,addEventListener(){}};
@@ -40,9 +41,9 @@ test('MP4 is preferred and unsupported capture is disabled',()=>{
  const app=setup();assert.equal(app.helpers.mimeType(),'video/mp4');assert.equal(app.record().disabled,false);
  assert.equal(setup({supported:false}).record().disabled,true);
 });
-test('output fits 1080p with even dimensions and preserves Norwegian filenames',()=>{
+test('output is exactly 16:9 at 1080p on every display and preserves Norwegian filenames',()=>{
  const {helpers}=setup();const [w,h]=helpers.dimensions(2732,2048);
- assert.ok(w<=1920&&h<=1080);assert.equal(w%2,0);assert.equal(h%2,0);assert.ok(Math.abs(w/h-2732/2048)<.005);
+ assert.ok(w<=1920&&h<=1080);assert.equal(w%2,0);assert.equal(h%2,0);assert.equal(w/h,16/9);for(const [sw,sh] of [[390,844],[1920,1080],[3440,1440],[1536,1000]])assert.deepEqual(Array.from(helpers.dimensions(sw,sh)),[1920,1080]);
  assert.equal(helpers.filename('Grønne/Fingre','video/mp4'),'Grønne-Fingre-preview.mp4');
 });
 test('clean view starts playback and restores planning controls on return',()=>{
@@ -53,6 +54,7 @@ test('recording starts only after a rendered frame, includes credits and cleans 
  const app=setup();await app.record().click();
  assert.equal(app.recorder().state,'inactive');app.render();assert.equal(app.recorder().state,'recording');
  assert.ok(app.texts.some(text=>text.includes('Google')));
+ assert.ok(app.texts.some(text=>text.includes('Camera DJI Inspire 3')&&text.includes('Lens 35 mm')&&text.includes('Speed 3.0 m/s')&&text.includes('Tilt -4.5°')&&text.includes('Pan 265.0°')));
  app.events.get('offset:sim-stopped')();assert.equal(app.counts().trackStops,1);assert.equal(app.counts().restored,1);
  assert.equal(app.panel.classList.contains('sim-clean'),false);assert.equal(app.nodes.find(n=>n.tag==='dialog').open,true);
  assert.equal(app.nodes.find(n=>n.tag==='a').download,'Grønne Fingre-preview.mp4');
@@ -76,4 +78,18 @@ test('encoder start failure restores the clean view and capture tracks',async()=
  const app=setup({failStart:true});await app.record().click();app.render();
  assert.equal(app.panel.classList.contains('sim-clean'),false);assert.equal(app.counts().trackStops,1);
  assert.ok(app.texts.some(text=>text.includes('encoding start failed')));
+});
+
+test('metadata formatting wraps pan angles and reports unknown values without inventing data',()=>{
+ const {helpers}=setup();
+ assert.match(helpers.metadataLabel({pan:-10,tilt:0,speed:.5}),/Speed 0.5 m\/s · Tilt 0.0° · Pan 350.0°/);
+ assert.match(helpers.metadataLabel({}),/Camera — · Lens — · Speed — · Tilt — · Pan —/);
+});
+
+test('portrait, tablet and ultrawide screens show a complete 16:9 recording frame',()=>{
+ const {helpers}=setup();
+ for(const [width,height] of [[390,844],[1536,1000],[3440,1440]]){
+  const [w,h]=helpers.frameSize(width,height);
+  assert.ok(w<=width&&h<=height);assert.equal(w/h,16/9);
+ }
 });

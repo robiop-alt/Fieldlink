@@ -407,6 +407,7 @@ function setupSplitMap(){
  if(!main)return;
  for(const selector of ['.map-panel .map-top-controls','#waypoint-editor','.map-panel .map-toolbar','#planner-map']){
   const node=document.querySelector(selector);if(!node)continue;
+  if(selector==='#waypoint-editor'&&$('planner-map').contains(node))continue;
   const placeholder=document.createComment('OFFSET main map original position');
   node.parentNode.insertBefore(placeholder,node);
   splitMounts.push({node,placeholder});host.append(node);
@@ -1500,6 +1501,12 @@ viewportObserver.observe($('shot-preview-terrain'));
 window.OFFSETPlannerPresentation={
  viewer:()=>enabled&&viewer&&!viewer.isDestroyed()?viewer:null,
  plan:flightData,status,play,stop,isPlaying:()=>playing,
+ telemetry(){
+  const shot=core()?.getShot();
+  return {camera:shot?.drone||'',lens:shot?.lens||'',
+   speed:Math.max(.5,Number($('sim-speed').value)||3),
+   tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
+ },
  prepare(){
   stop();overview=false;$('sim-view').value='camera';
   const plan=flightData();drawFlight(0,plan);syncTimeline(plan.total);

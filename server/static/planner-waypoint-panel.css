@@ -1,0 +1,30 @@
+/* Contextual editor travels with the existing Leaflet map in expanded split view. */
+.offset-planner #planner-map .waypoint-context-launcher{
+ position:absolute;z-index:850;top:10px;right:10px;min-height:32px;padding:6px 9px;
+ background:rgba(22,43,33,.88);font-size:11px;border-color:#6c957b;
+}
+.offset-planner #planner-map #waypoint-editor.waypoint-context-panel{
+ position:absolute;z-index:860;top:10px;right:10px;width:250px;max-width:calc(100% - 66px);
+ max-height:calc(100% - 20px);overflow:auto;margin:0;padding:8px;
+ border:1px solid #6c957b;border-radius:9px;background:rgba(16,35,26,.94);
+ box-shadow:0 5px 18px #0006;color:#e1eee5;font-family:'DM Sans',sans-serif;
+}
+.offset-planner .waypoint-context-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.offset-planner .waypoint-context-heading strong{font-size:12px}
+.offset-planner .waypoint-context-heading button{width:28px;min-height:28px;padding:2px;font-size:19px;line-height:1}
+.offset-planner #planner-map #waypoint-editor .waypoint-edit-actions{display:grid;grid-template-columns:28px minmax(50px,1fr) 28px auto;gap:4px}
+.offset-planner #planner-map #map-wp-previous{grid-column:1;grid-row:1;min-height:30px}
+.offset-planner #planner-map #map-waypoint{grid-column:2;grid-row:1;min-width:0;width:100%;margin:0;min-height:30px}
+.offset-planner #planner-map #map-wp-next{grid-column:3;grid-row:1;min-height:30px}
+.offset-planner #planner-map #select-waypoints{grid-column:4;grid-row:1;min-height:30px;min-width:0;padding:5px;font-size:10px}
+.offset-planner #planner-map #waypoint-editor .waypoint-values{display:grid!important;grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr);gap:7px;width:100%}
+.offset-planner #planner-map #waypoint-editor .waypoint-values>label{grid-column:auto!important;grid-row:auto!important;display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:2px;font-size:10px}
+.offset-planner #planner-map #waypoint-editor .waypoint-values>label>span{display:flex;justify-content:space-between}
+.offset-planner #planner-map #waypoint-editor .precision-slider{gap:4px}
+.offset-planner #planner-map #waypoint-editor .precision-step{flex-basis:28px;width:28px;min-width:28px;min-height:30px;height:30px}
+.offset-planner #planner-map #waypoint-editor input[type=range]{min-height:30px;height:30px}
+.offset-planner #planner-map #map-wp-bearing{width:100%;margin:0;min-height:30px}
+.offset-planner #planner-map #waypoint-editor[hidden],.offset-planner .waypoint-context-launcher[hidden]{display:none!important}
+/* A visible map owns the editor; camera-only expanded mode keeps its quick controls. */
+.offset-planner .shot-preview-panel:not(.sim-expanded) #preview-pitch-controls,
+.offset-planner .shot-preview-panel.sim-expanded .shot-preview-view.sim-split #preview-pitch-controls{display:none!important}
