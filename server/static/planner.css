@@ -1608,7 +1608,7 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
  .offset-planner #sim-split-map>.map-toolbar button span{display:none}
  .offset-planner #sim-split-map>.map-toolbar button svg{width:17px;height:17px}
  .offset-planner #sim-split-map>#planner-map{
-  flex:1 1 0;width:100%;height:0!important;min-height:0!important;
+  flex:1 1 0!important;width:100%;height:0!important;min-height:0!important;
   border:0;border-radius:0;touch-action:none;
  }
 }
