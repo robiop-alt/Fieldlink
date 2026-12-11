@@ -862,7 +862,7 @@ function clock(seconds){
  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
 function syncTimeline(total){
- const speed=Math.max(1,Number($('sim-speed').value)||3);
+ const speed=Math.max(.5,Number($('sim-speed').value)||3);
  const distance=Math.min(Math.max(0,playElapsed),total);
  const current=total>0?distance/speed:0,full=total/speed;
  const seek=$('sim-seek');
@@ -918,7 +918,7 @@ function play(){
  playing=true;lastTime=0;frameInterval=16;clearTimeout(stillQualityTimer);cameraMoving=true;applyQuality();updatePlayButton();
  function frame(now){
   if(!playing||!enabled)return;
-  const speed=Math.max(1,Number($('sim-speed').value)||3);
+  const speed=Math.max(.5,Number($('sim-speed').value)||3);
   if(lastTime){
    const dt=Math.min((now-lastTime),100);
    playElapsed+=dt/1000*speed;
@@ -1278,7 +1278,24 @@ function setMode(on){
   status('Could not initialise 3D. Close preview to continue on the main map.');
  });
 }
+function syncShotSpeed(){
+ const value=Number(core()?.getShot()?.simSpeed);
+ const speed=Number.isFinite(value)&&value>=.5&&value<=15?value:3;
+ $('sim-speed').value=String(speed);
+ $('sim-speed-value').textContent=speed+' m/s';
+}
+function changeShotSpeed(event){
+ const shot=core()?.getShot();
+ if(!shot)return;
+ const value=Number(event.target.value);
+ if(!Number.isFinite(value)||value<.5||value>15)return;
+ shot.simSpeed=value;
+ $('sim-speed-value').textContent=value+' m/s';
+ syncTimeline(flightData().total);
+ core().save();
+}
 function refresh(){
+ syncShotSpeed();
  const mode=core()?.getShot()?.simSmoothing;
  $('sim-smoothing').value=['direct','smooth','cinematic'].includes(mode)?mode:'cinematic';
  if(!enabled||!viewer)return;
@@ -1352,6 +1369,13 @@ $('sim-imagery-apply').addEventListener('click',()=>{
  try{if(maptilerKey)localStorage.setItem(imageryKeyStore,maptilerKey);else localStorage.removeItem(imageryKeyStore)}catch{}
  if(!maptilerKey){$('sim-imagery-hint').textContent='Enter a MapTiler key to use satellite imagery.';return}
  setImageryMode();
+ document.dispatchEvent(new CustomEvent('offset:maptiler-key-changed',{detail:{source:'3d'}}));
+});
+document.addEventListener('offset:maptiler-key-changed',event=>{
+ if(event.detail?.source!=='main-map')return;
+ try{maptilerKey=localStorage.getItem(imageryKeyStore)||''}catch{}
+ $('sim-maptiler-key').value=maptilerKey;
+ setImageryMode();
 });
 document.addEventListener('offset:radius-toggle',()=>{
  if(flightRadiusCircle)flightRadiusCircle.show=overview&&heightRadiusVisible();
@@ -1387,10 +1411,7 @@ $('sim-sun-time').addEventListener('input',()=>{
 document.addEventListener('offset:shot-time-changed',applySun);
 $('shot-date').addEventListener('change',applySun);
 $('sim-sun-utc').addEventListener('change',()=>{sunManualTimezone=true;applySun()});
-$('sim-speed').addEventListener('input',event=>{
- $('sim-speed-value').textContent=event.target.value+' m/s';
- syncTimeline(flightData().total);
-});
+$('sim-speed').addEventListener('input',changeShotSpeed);
 document.addEventListener('offset:map-rendered',refresh);
 document.addEventListener('offset:waypoint-selected',()=>{
  if(!enabled||!viewer)return;

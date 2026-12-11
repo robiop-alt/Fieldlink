@@ -68,7 +68,7 @@ $('drone-radius-map').addEventListener('change',e=>setRadiusEnabled(e.target.che
 $('sim-radius-toggle').addEventListener('change',e=>setRadiusEnabled(e.target.checked));
 const coordsOk=p=>Array.isArray(p)&&p.length===2&&p.every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180)&&Math.abs(p[0])<=90;
 function syncDateDisplay(){const input=$('shot-date'),face=$('shot-date-display');if(!input||!face)return;const value=input.value;if(!/^\d{4}-\d{2}-\d{2}$/.test(value)){face.textContent='Select date';face.classList.add('is-empty');return}const [year,month,day]=value.split('-');face.textContent=day+'.'+month+'.'+year;face.classList.remove('is-empty')}
-const blankShot=(name='New shot')=>({id:crypto.randomUUID(),name,description:'',drone:'',lens:'',date:'',time:'',sunHour:12,referenceImage:'',route:[],sketches:[],textBoxes:[],marshals:[],target:null,waypointCones:[]});
+const blankShot=(name='New shot')=>({id:crypto.randomUUID(),name,description:'',drone:'',lens:'',date:'',time:'',sunHour:12,simSpeed:3,referenceImage:'',route:[],sketches:[],textBoxes:[],marshals:[],target:null,waypointCones:[]});
 const api=async(path,opt={})=>{const r=await fetch(path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opt});if(!r.ok){let message='Request failed ('+r.status+')';try{const d=await r.json();message=typeof d.detail==='string'?d.detail:message}catch{}throw Error(message)}return r.json()};
 function state(message){$('save-state').textContent=message}
 function getShot(){return current?.shots?.[activeShot]}
@@ -569,11 +569,11 @@ document.addEventListener('offset:flight-position',event=>{
 });
 function setTool(next){document.dispatchEvent(new Event('offset:map-tool-changing'));if(next!=='measure')clearMeasurement();tool=next;if(next==='measure'){const wasSelecting=selectingWaypoints;selectingWaypoints=false;if(wasSelecting)renderMap();else renderWaypointEditor();map?.closePopup()}syncMeasurementDragging();if(map){map.getContainer().classList.toggle('map-sketching',next==='sketch');if(next==='sketch'||window.matchMedia('(pointer: coarse)').matches&&next!=='move'&&next!=='measure')map.dragging.disable();else map.dragging.enable();map.touchZoom[ next==='sketch'?'disable':'enable' ]();}document.querySelectorAll('[data-tool]').forEach(b=>{const active=b.dataset.tool===tool;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});if(map){map.getContainer().style.cursor=tool==='move'?'grab':'crosshair';map.doubleClickZoom[tool==='move'?'enable':'disable']()};updateStats()}
 function applyBasemapStyle(value){
- const minimal=value!=='standard';
+ const minimal=value==='minimal';
  const node=$('planner-map');
  if(node)node.classList.toggle('basemap-minimal',minimal);
  const select=$('basemap-style');
- if(select)select.value=minimal?'minimal':'standard';
+ if(select)select.value=['minimal','standard','satellite'].includes(value)?value:'minimal';
 }
 $('basemap-style').onchange=e=>applyBasemapStyle(e.target.value);
 applyBasemapStyle('minimal');

@@ -1,0 +1,10 @@
+.offset-planner .basemap-switch{display:flex;align-items:center;gap:4px}
+.offset-planner .satellite-settings{min-width:32px;min-height:34px;padding:4px 7px}
+.offset-planner .satellite-settings[hidden]{display:none!important}
+.offset-planner .satellite-key-dialog{width:min(92vw,420px);max-height:90dvh;overflow:auto;padding:18px;border:1px solid #4b6756;border-radius:12px;background:#14241c;color:#e4eee6}
+.satellite-key-dialog::backdrop{background:rgba(0,0,0,.65)}
+.satellite-key-dialog h2{font-size:17px;margin:0 0 14px}
+.satellite-key-dialog label{display:block;font-size:12px}
+.satellite-key-dialog p{font-size:12px;line-height:1.5;color:#bed0c1}
+.satellite-key-dialog a{color:#b7dcac;font-size:12px}
+.satellite-key-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}

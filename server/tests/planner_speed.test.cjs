@@ -1,0 +1,72 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../static/planner-terrain3d.js'), 'utf8');
+function extract(name) {
+  const start = source.indexOf('function ' + name + '(');
+  return source.slice(start, source.indexOf('\n}', start) + 2);
+}
+
+test('timeline duration supports half a metre per second', () => {
+  const nodes = {};
+  const $ = id => nodes[id] ??= { value: id === 'sim-speed' ? '.5' : '', style: { setProperty() {} }, setAttribute() {} };
+  const context = vm.createContext({ $, playElapsed: 50 });
+  vm.runInContext(extract('clock') + '\n' + extract('syncTimeline'), context);
+  context.syncTimeline(100);
+  assert.equal($('sim-time-current').textContent, '1:40');
+  assert.equal($('sim-time-total').textContent, '3:20');
+});
+
+test('flight advances at the selected half-metre speed', () => {
+  const callbacks = [];
+  const context = vm.createContext({
+    viewer: {}, playing: false, enabled: true, overview: false, playElapsed: 0,
+    flightData: () => ({ points: [[0, 0], [0, 1]], total: 100 }),
+    $: () => ({ value: '.5' }), status() {}, clearTimeout() {}, stillQualityTimer: null,
+    applyQuality() {}, updatePlayButton() {}, adaptiveQuality() {}, syncTimeline() {},
+    motionDistance: value => value, drawFlight() { return 30; },
+    requestAnimationFrame: callback => { callbacks.push(callback); return callbacks.length; }
+  });
+  vm.runInContext(extract('play'), context);
+  context.play();
+  callbacks.shift()(1000);
+  callbacks.shift()(1100);
+  assert.equal(context.playElapsed, .05);
+});
+
+test('changing shots restores each speed and keeps the default for a shot with no saved speed', () => {
+  const first = {};
+  const second = {};
+  let active = first;
+  let saves = 0;
+  const nodes = {};
+  const $ = id => nodes[id] ??= {};
+  const context = vm.createContext({
+    $, core: () => ({ getShot: () => active, save() { saves++; } }),
+    syncTimeline() {}, flightData: () => ({ total: 100 })
+  });
+  vm.runInContext(extract('syncShotSpeed') + '\n' + extract('changeShotSpeed'), context);
+  context.syncShotSpeed();
+  assert.equal($('sim-speed').value, '3');
+  context.changeShotSpeed({ target: { value: '.5' } });
+  assert.equal(first.simSpeed, .5);
+  active = second;
+  context.syncShotSpeed();
+  assert.equal($('sim-speed').value, '3');
+  context.changeShotSpeed({ target: { value: '6' } });
+  active = first;
+  context.syncShotSpeed();
+  assert.equal($('sim-speed').value, '0.5');
+  assert.equal(second.simSpeed, 6);
+  assert.equal(saves, 2);
+});
+
+test('invalid saved speeds fall back to the default', () => {
+  const nodes = {};
+  const context = vm.createContext({ $: id => nodes[id] ??= {}, core: () => ({ getShot: () => ({ simSpeed: -2 }) }) });
+  vm.runInContext(extract('syncShotSpeed'), context);
+  context.syncShotSpeed();
+  assert.equal(nodes['sim-speed'].value, '3');
+});
