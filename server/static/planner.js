@@ -194,6 +194,7 @@ function deleteSelectedWaypoints(){
 }
 function renderWaypointEditor(){
  ensureWaypointSelection();const shot=getShot(),cone=shot&&coneData(shot);
+ $('erase-drawing').disabled=$('clear-shot').disabled=!shot?.route.length;
  const picker=$('map-waypoint');picker.replaceChildren();
  (shot?.route||[]).forEach((_,i)=>{const option=document.createElement('option');option.value=i;option.textContent='WP '+(i+1);picker.append(option)});
  picker.value=activeWaypoint;picker.disabled=!cone;
@@ -740,7 +741,13 @@ $('delete-plan').onclick=async()=>{if(!current||!confirm('Delete the plan "'+cur
 $('add-shot').onclick=()=>{if(!current)return;readFields();current.shots.push(blankShot('Shot '+(current.shots.length+1)));activeShot=current.shots.length-1;render();renderMap();scheduleSave()};
 $('remove-shot').onclick=()=>deleteShot(activeShot);
 $('clear-shot').onclick=()=>{$('erase-drawing').click()};
-$('erase-drawing').onclick=()=>{const shot=getShot();if(!shot||!confirm('Clear flight path, sketches, text boxes and camera target?'))return;shot.route=[];shot.waypointCones=[];activeWaypoint=0;shot.target=null;shot.sketches=[];shot.textBoxes=[];renderMap();scheduleSave()};
+function deleteLastWaypoint(){
+ const shot=getShot();if(!shot?.route.length)return;
+ cones(shot);shot.route.pop();shot.waypointCones.pop();
+ activeWaypoint=Math.min(activeWaypoint,Math.max(0,shot.route.length-1));
+ render();renderMap();scheduleSave();
+}
+$('erase-drawing').onclick=deleteLastWaypoint;
 $('undo-point').onclick=()=>travelHistory('undo');
 $('fit-route').onclick=()=>{const shot=getShot();if(!map||!shot)return;const points=[...shot.route,...sketches(shot).flat(),...textBoxes(shot).map(box=>box.position).filter(coordsOk),...(shot.target?[shot.target]:[]),...roadMarshals().map(x=>x.position).filter(coordsOk)];if(points.length)map.fitBounds(L.latLngBounds(points).pad(.25),{maxZoom:16})};
 
