@@ -464,6 +464,12 @@ def save_planner_cesium_token(body:PlannerCesiumTokenSave,request:Request):
                   ('cesium_ion_token',encoded))
     return JSONResponse({'configured':True},headers={'Cache-Control':'no-store'})
 
+@app.get('/planner/studio', include_in_schema=False)
+def planner_studio_page(request: Request):
+    require_admin('', request)
+    return FileResponse('static/planner-studio.html', media_type='text/html',
+                        headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'})
+
 @app.get('/planner', include_in_schema=False)
 def planner_page(request: Request):
     require_admin('', request)

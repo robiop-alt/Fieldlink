@@ -1,0 +1,79 @@
+body.planner-studio{background:#0b1512}
+.planner-studio .planner-shell{max-width:1920px;padding:16px clamp(48px,6vw,108px) 60px!important}
+.planner-studio .planner-top{gap:16px;padding-bottom:14px;align-items:center}
+.planner-studio .planner-heading strong{font-size:18px}
+.studio-classic-link{margin-left:auto;color:#b8cbbd;text-decoration:none;font-size:12px;padding:8px 0}
+.planner-studio .planner-back{margin-left:0}
+.planner-studio .planner-bar{display:flex!important;align-items:end;flex-wrap:wrap;gap:10px;padding:16px 0!important}
+.planner-studio .planner-bar>.field{flex:1 1 200px;max-width:280px;min-width:140px;margin:0}
+.planner-studio .planner-bar :is(select,button){margin-top:0;min-height:36px}
+.planner-studio #save-state{padding:10px 0;margin-left:auto;flex:0 0 auto}
+.studio-shot-picker{display:flex;gap:8px;align-items:end;flex:1 1 250px;max-width:400px;min-width:160px}
+.studio-shot-picker label{flex:1;font-size:10px;color:#9fb5a5;letter-spacing:.04em}
+.studio-shot-picker select{display:block;width:100%;margin:4px 0 0!important}
+.studio-plan-options{position:relative;font-size:12px}
+.studio-plan-options>summary{cursor:pointer;list-style:none;padding:10px 12px;border:1px solid #3c5549;border-radius:7px;color:#d4e4d8;background:#1b2b23}
+.studio-plan-option-buttons{position:absolute;right:0;top:calc(100% + 7px);z-index:1000;display:grid;gap:6px;min-width:150px;padding:9px;border:1px solid #42614c;border-radius:9px;background:#14231b;box-shadow:0 12px 30px #0007}
+.planner-studio .planner-workspace{display:grid!important;grid-template-columns:minmax(300px,.85fr) minmax(0,1.4fr)!important;gap:20px!important;min-height:640px;align-items:stretch!important}
+.planner-studio .map-panel{order:0!important;min-height:640px!important;border-radius:12px;background:#11231b;overflow:hidden}
+.planner-studio #planner-map{flex:1 1 auto!important;height:auto!important;min-height:360px!important;max-height:none!important}
+.planner-studio .map-top-controls{padding:9px;gap:6px;flex-wrap:wrap}
+.planner-studio #map-search-form{flex:1 1 200px;min-width:130px}
+.planner-studio .map-top-controls .search-field{height:36px;min-height:36px}
+.planner-studio .map-top-controls #map-search{font-size:12px}
+.planner-studio .map-top-controls #locate-me{min-width:34px;padding:6px}
+.planner-studio #locate-me span,.planner-studio .basemap-switch>span{display:none}
+.planner-studio .map-toolbar{padding:7px;gap:4px;flex-wrap:nowrap;overflow-x:auto}
+.planner-studio .map-toolbar button{flex:0 0 32px;min-width:32px;width:32px;min-height:34px;padding:6px}
+.planner-studio .map-toolbar button span{display:none}
+.planner-studio .map-toolbar button svg{width:18px;height:18px}
+.planner-studio .waypoint-edit-actions{display:grid;grid-template-columns:32px minmax(70px,1fr) 32px auto;gap:5px}
+.planner-studio .waypoint-values{grid-column:1/-1;grid-row:2;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 65px;gap:7px;width:100%}
+.planner-studio .waypoint-values label{min-width:0;display:flex;flex-direction:column;gap:3px;align-items:stretch;font-size:10px}
+.planner-studio .waypoint-values input[type=range]{width:100%;min-width:24px}
+.planner-studio .waypoint-values .precision-step{min-width:26px;min-height:30px;width:26px;padding:2px}
+.planner-studio .waypoint-values .precision-slider{min-width:0;gap:3px}
+.planner-studio #select-waypoints{grid-column:4;grid-row:1;min-width:54px}
+.planner-studio .studio-camera-slot{order:1;min-width:0;background:#101f19;border:1px solid #344d3e;border-radius:12px;overflow:hidden}
+.planner-studio .studio-camera-slot>.shot-preview-panel{margin:0;padding:12px;max-width:none;width:100%;border:0;background:transparent}
+.planner-studio .studio-camera-slot .planner-extra-heading{align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:12px}
+.planner-studio .studio-camera-slot .preview-actions{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-start}
+.planner-studio .studio-camera-slot .preview-actions button{padding:7px 9px;min-height:34px;font-size:11px}
+.planner-studio .studio-camera-slot .preview-lens-label{display:none!important}
+.planner-studio .shot-preview-panel:not(.sim-expanded) .preview-altitude,
+.planner-studio .shot-preview-panel:not(.sim-expanded) .preview-data,
+.planner-studio .shot-preview-panel:not(.sim-expanded) .preview-note,
+.planner-studio .shot-preview-panel:not(.sim-expanded) .preview-terrain-credit,
+.planner-studio .shot-preview-panel:not(.sim-expanded) .sim-layout-label{display:none!important}
+.planner-studio .shot-preview-panel:not(.sim-expanded) .shot-preview-view{width:100%;height:clamp(320px,53vh,650px);min-height:320px;max-height:none;margin:0;border-radius:9px}
+.planner-studio .shot-preview-panel:not(.sim-expanded) .shot-simulator-controls{padding:12px 0 0;gap:10px}
+.planner-studio .shot-preview-panel:not(.sim-expanded) .shot-simulator-main{display:flex;flex-wrap:wrap;gap:6px}
+.planner-studio .sim-timeline{margin:8px 0}
+.studio-preview-empty{padding:90px 25px;text-align:center;color:#9dbba6;font-size:13px;border:1px dashed #3e5e49;border-radius:9px;margin:0}
+.studio-preview-empty[hidden]{display:none!important}
+.planner-studio>.planner-shell>.planner-note,.planner-studio #planner-app>.planner-note{display:none}
+.studio-inspector{width:min(460px,calc(100vw - 48px));max-height:85dvh;border:1px solid #47644e;border-radius:14px;background:#13231b;color:#e1eee3;padding:16px}
+.studio-inspector::backdrop{background:rgba(0,0,0,.65)}
+.studio-inspector-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 14px;position:sticky;top:0;background:#13231b;z-index:2}
+.studio-inspector h2{font-size:17px;margin:0}
+.planner-studio .studio-inspector .planner-sidebar{max-height:none!important;padding:0!important;border:0;overflow:visible!important;background:transparent}
+.studio-inspector .planner-fold{margin-top:10px}
+.studio-inspector .planner-fold>:not(summary){margin:0;padding:10px}
+.studio-inspector .planner-fold-label{padding:12px;cursor:pointer;color:#cde5d1;font-size:12px}
+@media(max-width:1100px){
+ .planner-studio .planner-shell{padding-inline:48px!important}
+ .planner-studio .planner-workspace{grid-template-columns:minmax(280px,.9fr) minmax(0,1.2fr)!important;gap:14px!important}
+ .planner-studio .planner-top{flex-wrap:wrap}
+ .planner-studio .shot-preview-panel:not(.sim-expanded) .shot-preview-view{height:400px}
+}
+@media(max-width:850px){
+ .planner-studio .planner-shell{padding-inline:32px!important}
+ .planner-studio .planner-workspace{grid-template-columns:minmax(0,1fr)!important;gap:20px!important}
+ .planner-studio .map-panel{min-height:500px!important}
+ .planner-studio #planner-map{min-height:320px!important}
+ .planner-studio .planner-bar>.field,.studio-shot-picker{max-width:none;flex-basis:100%}
+ .planner-studio .planner-top{gap:10px}
+ .studio-classic-link{margin-left:auto;font-size:11px}
+ .planner-studio .planner-heading{display:none}
+ .planner-studio #save-state{margin-left:0}
+}
