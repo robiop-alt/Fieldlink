@@ -8,7 +8,7 @@
   const bar = document.querySelector('.planner-bar');
   if (!workspace || !sidebar || !preview || !mapPanel || !bar) return;
 
-  document.querySelector('.planner-heading strong').firstChild.textContent = 'Drone Studio ';
+  document.querySelector('.planner-heading strong').firstChild.textContent = 'Drone Studio 💎 ';
   $('planner-refresh').title = 'Refresh Drone Studio';
   $('planner-refresh').setAttribute('aria-label', 'Refresh Drone Studio');
   const classic = document.createElement('a');
