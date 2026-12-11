@@ -119,18 +119,14 @@
   }
   inspector.addEventListener('close', resize);
   inspector.addEventListener('toggle', resize);
-  const opened = new WeakSet();
-  function syncPreview() {
-    const shot = window.OFFSETPlanner?.getShot();
-    const hasWaypoint = shot?.route?.some(point => window.OFFSETPlanner.coordsOk(point));
-    empty.hidden = !!hasWaypoint;
-    if (!hasWaypoint || opened.has(shot)) return;
-    opened.add(shot);
-    if ($('preview-3d-toggle').getAttribute('aria-pressed') !== 'true') $('preview-3d-toggle').click();
+  function syncEmptyPreview() {
+    const core = window.OFFSETPlanner;
+    const shot = core?.getShot();
+    empty.hidden = !!shot?.route?.some(point => core.coordsOk(point));
   }
-  document.addEventListener('offset:shot-rendered', syncPreview);
-  document.addEventListener('offset:map-rendered', syncPreview);
+  document.addEventListener('offset:shot-rendered', syncEmptyPreview);
+  document.addEventListener('offset:map-rendered', syncEmptyPreview);
   document.addEventListener('offset:preview-mode-changed', resize);
-  syncPreview();
+  syncEmptyPreview();
   resize();
 })();

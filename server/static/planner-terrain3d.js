@@ -1248,6 +1248,12 @@ $('sim-expand').addEventListener('click',()=>{
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&document.querySelector('.shot-preview-panel.sim-expanded'))setExpanded(false);
 });
+const previewToggle=$('preview-3d-toggle');
+function syncAutomaticPreview(){
+ if(previewToggle)return;
+ const hasWaypoint=route(core()?.getShot()).length>0;
+ if(hasWaypoint!==enabled)setMode(hasWaypoint);
+}
 function setMode(on){
  const s=core()?.getShot();
  if(on&&!route(s).length){status('Add a waypoint to start the 3D Simulator.');return}
@@ -1263,8 +1269,10 @@ function setMode(on){
  $('sim-landscape-settings').hidden=!on;
  if(!on)clearSplitMap();
  if(!on)setExpanded(false);
- $('preview-3d-toggle').setAttribute('aria-pressed',String(on));
- $('preview-3d-toggle').textContent=on?'Close preview':'Open 3D preview';
+ if(previewToggle){
+  previewToggle.setAttribute('aria-pressed',String(on));
+  previewToggle.textContent=on?'Close preview':'Open 3D preview';
+ }
  document.dispatchEvent(new Event('offset:preview-mode-changed'));
  if(!on){
   overlay('');destroy();
@@ -1275,8 +1283,8 @@ function setMode(on){
  initialise(run).catch(error=>{
   if(!enabled||run!==epoch)return;
   console.warn('OFFSET simulator:',error);
-  overlay(error?.message||'3D preview unavailable. Close preview to continue on the main map.');
-  status('Could not initialise 3D. Close preview to continue on the main map.');
+  overlay(error?.message||'3D preview unavailable.');
+  status(previewToggle?'Could not initialise 3D. Close preview to continue on the main map.':'Could not initialise 3D. Reload Drone Studio to try again.');
  });
 }
 function syncShotSpeed(){
@@ -1296,6 +1304,7 @@ function changeShotSpeed(event){
  core().save();
 }
 function refresh(){
+ syncAutomaticPreview();
  syncShotSpeed();
  const mode=core()?.getShot()?.simSmoothing;
  $('sim-smoothing').value=['direct','smooth','cinematic'].includes(mode)?mode:'cinematic';
@@ -1311,7 +1320,7 @@ function refresh(){
  loadBuildings(points[core().getActiveWaypoint()]||points[0],run);
 }
 syncTimeline(flightData().total);
-$('preview-3d-toggle').addEventListener('click',()=>setMode(!enabled));
+previewToggle?.addEventListener('click',()=>setMode(!enabled));
 $('preview-pitch-up').addEventListener('click',()=>movePitch(1));
 $('preview-pitch-down').addEventListener('click',()=>movePitch(-1));
 $('sim-waypoint-tilt').addEventListener('input',event=>setWaypointPitch(event.target.value));
@@ -1413,6 +1422,7 @@ document.addEventListener('offset:shot-time-changed',applySun);
 $('shot-date').addEventListener('change',applySun);
 $('sim-sun-utc').addEventListener('change',()=>{sunManualTimezone=true;applySun()});
 $('sim-speed').addEventListener('input',changeShotSpeed);
+document.addEventListener('offset:shot-rendered',syncAutomaticPreview);
 document.addEventListener('offset:map-rendered',refresh);
 document.addEventListener('offset:waypoint-selected',()=>{
  if(!enabled||!viewer)return;
@@ -1531,4 +1541,5 @@ window.OFFSETPlannerPresentation={
   };
  }
 };
+syncAutomaticPreview();
 })();
