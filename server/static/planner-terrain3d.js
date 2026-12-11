@@ -1503,7 +1503,7 @@ window.OFFSETPlannerPresentation={
  plan:flightData,status,play,stop,isPlaying:()=>playing,
  telemetry(){
   const shot=core()?.getShot();
-  return {camera:shot?.drone||'',lens:shot?.lens||'',
+  return {camera:'Inspire 3 X9',lens:shot?.lens||'',
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
  },
