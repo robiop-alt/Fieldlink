@@ -140,7 +140,11 @@ async function record(){
      state.started=true;clearTimeout(state.timer);state.recorder.start(1000);api.play();
      state.timer=setTimeout(()=>finish('Recording stopped after five minutes. The video contains a partial shot.'),300000);
     }
-   }catch(error){state.failed=true;finish();api.status('Recording unavailable: '+error.message)}
+   }catch(error){
+    state.failed=true;
+    if(state.recorder.state==='inactive'){cleanup(state);session=null;leaveClean();ready()}else finish();
+    api.status('Recording unavailable: '+error.message);
+   }
   });
   back.textContent='Stop recording';recordButton.disabled=true;
   state.timer=setTimeout(()=>{if(!state.started){cleanup(state);session=null;leaveClean();ready();api.status('No 3D frames were available to record. Try again.')}},10000);

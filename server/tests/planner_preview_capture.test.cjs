@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../static/planner-preview-capture.js'),'utf8');
-function setup({supported=true,failEncoder=false}={}){
+function setup({supported=true,failEncoder=false,failStart=false}={}){
  const nodes=[],events=new Map(),timers=new Map();let timerId=0,render=null,recorder,restored=0,plays=0,stops=0,trackStops=0;
  const texts=[];
  class Element{
@@ -22,7 +22,7 @@ function setup({supported=true,failEncoder=false}={}){
  class Recorder{
   static isTypeSupported(type){return supported&&type==='video/mp4'}
   constructor(stream,options){if(failEncoder)throw Error('encoder unavailable');this.state='inactive';this.mimeType=options.mimeType;recorder=this}
-  start(){this.state='recording'}
+  start(){if(failStart)throw Error('encoding start failed');this.state='recording'}
   stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['video'],{type:this.mimeType})});this.onstop?.()}
  }
  const viewer={scene:{canvas:new Canvas(),postRender:{addEventListener(fn){render=fn;return ()=>{render=null}}}},bottomContainer:{innerText:'Google Maps · Google · Airbus',querySelectorAll(){return []}}};
@@ -70,4 +70,10 @@ test('backgrounding stops capture and labels the saved recording as partial',asy
  const app=setup();await app.record().click();app.render();
  app.events.get('offset:sim-destroying')();
  assert.equal(app.counts().trackStops,1);assert.ok(app.nodes.some(n=>n.textContent?.includes('partial shot')));
+});
+
+test('encoder start failure restores the clean view and capture tracks',async()=>{
+ const app=setup({failStart:true});await app.record().click();app.render();
+ assert.equal(app.panel.classList.contains('sim-clean'),false);assert.equal(app.counts().trackStops,1);
+ assert.ok(app.texts.some(text=>text.includes('encoding start failed')));
 });
