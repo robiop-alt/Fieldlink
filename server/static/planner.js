@@ -26,7 +26,7 @@ function addMeasurementPoint(point){
  if(measurementPoints.length===2){
   const [a,b]=measurementPoints;
   L.polyline([a,b],{pane:'measurement',color:'#f4b45e',weight:3,dashArray:'7,5',interactive:false}).addTo(measurementLayers);
-  L.tooltip({permanent:true,direction:'center',className:'map-distance-label',pane:'measurement'})
+  L.tooltip({permanent:true,direction:'center',className:'map-distance-label'})
    .setLatLng([(a.lat+b.lat)/2,(a.lng+b.lng)/2])
    .setContent(measurementDistanceLabel(map.distance(a,b))).addTo(measurementLayers);
  }
@@ -34,7 +34,7 @@ function addMeasurementPoint(point){
 }
 function setupMeasurement(){
  map.createPane('measurement').style.pointerEvents='none';
- map.getPane('measurement').style.zIndex='650';
+ map.getPane('measurement').style.zIndex='630';
  map.getContainer().addEventListener('click',event=>{
   if(tool!=='measure'||event.target.closest('.leaflet-control'))return;
   // Capture before editable markers and drawings can select or open popups.
@@ -376,7 +376,7 @@ function renderCones(shot){
   }).addTo(map));
   if(!selected)return;
   const follow=c.mode==='target'&&coordsOk(shot.target);
-  coneHeadingMarker=L.marker(destination(origin,bearing,c.range),{draggable:!selectingWaypoints,icon:L.divIcon({className:'cone-aim-hit',html:'<div class="cone-aim" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>',iconSize:[44,44],iconAnchor:[22,22]})}).addTo(map);
+  coneHeadingMarker=L.marker(destination(origin,bearing,c.range),{pane:'waypoints',draggable:!selectingWaypoints,icon:L.divIcon({className:'cone-aim-hit',html:'<div class="cone-aim" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>',iconSize:[44,44],iconAnchor:[22,22]})}).addTo(map);
   coneHeadingMarker.bindTooltip(follow?'Following target · drag to switch to manual aim':'Drag to aim waypoint '+(i+1));
   const shape=coneLayers[coneLayers.length-1];
   coneHeadingMarker.on('dragstart',()=>{
@@ -543,7 +543,14 @@ function offerWaypointInsertion(latlng){
  };
  L.popup({maxWidth:230}).setLatLng(point).setContent(body).openOn(map);
 }
-function pointIcon(i){ensureWaypointSelection();return L.divIcon({className:'waypoint-hit',html:'<div class="waypoint-number" data-selected="'+selectedWaypoints.has(i)+'" data-active="'+(i===activeWaypoint)+'">'+(i+1)+'</div>',iconSize:[44,44],iconAnchor:[22,22]})}
+function pointIcon(i){
+ ensureWaypointSelection();
+ return L.divIcon({
+  className:'waypoint-hit',
+  html:'<div class="waypoint-number" data-color="'+(i%8)+'" data-selected="'+selectedWaypoints.has(i)+'" data-active="'+(i===activeWaypoint)+'">'+(i+1)+'</div>',
+  iconSize:[44,44],iconAnchor:[22,22]
+ });
+}
 function updateStats(){
  const modes={route:'Path · tap to add a waypoint',sketch:'Draw · drag to draw. Choose Move to pan.',camera:'Target · tap to place camera target',marshal:'Guard · tap to place a road marshal',text:'Text · tap to add a text box',measure:'Measure · tap two points'};
  const badge=$('map-mode-status');badge.hidden=!modes[tool];badge.textContent=modes[tool]||'';
@@ -562,7 +569,7 @@ function deleteCameraTarget(shot){
 function renderCameraTarget(shot){
  if(!coordsOk(shot.target))return;
  const marker=L.marker(shot.target,{
-  draggable:true,alt:'Camera target',
+  pane:'waypoints',draggable:true,alt:'Camera target',
   icon:L.divIcon({className:'camera-target-hit',html:'<div class="camera-target">⌖</div>',iconSize:[44,44],iconAnchor:[22,22],popupAnchor:[0,-13],tooltipAnchor:[0,-12]})
  }).addTo(map);
  targetMarker=marker;
@@ -588,7 +595,7 @@ function renderCameraTarget(shot){
   }).addTo(map);
  }
 }
-function renderMap(){if(!map||!current)return;if(droneHeightRing){droneHeightRing.remove();droneHeightRing=null}if(routeLine)routeLine.remove();if(aimLine)aimLine.remove();sketchLayers.forEach(layer=>layer.remove());sketchLayers=[];markers.forEach(x=>x.remove());markers=[];if(targetMarker)targetMarker.remove();targetMarker=null;const shot=getShot();if(!shot)return;ensureWaypointSelection();sketches(shot).forEach(points=>{if(Array.isArray(points)&&points.length>1&&points.every(coordsOk))sketchLayers.push(drawingLayer(shot,points))});routeLine=L.featureGroup([L.polyline(shot.route,{weight:20,opacity:0,bubblingMouseEvents:false}),L.polyline(shot.route,{color:'#2fb474',weight:4,opacity:.95,bubblingMouseEvents:false})]).addTo(map);routeLine.on('click',e=>offerWaypointInsertion(e.latlng));shot.route.forEach((p,i)=>{if(!coordsOk(p))return;const m=L.marker(p,{draggable:!selectingWaypoints,icon:pointIcon(i)}).addTo(map);m.bindTooltip('Waypoint '+(i+1));m.on('click',()=>{ensureWaypointSelection();if(selectingWaypoints){if(selectedWaypoints.has(i))selectedWaypoints.delete(i);else selectedWaypoints.add(i);renderMap()}else selectWaypoint(i)});m.on('dragend',()=>{shot.route[i]=[m.getLatLng().lat,m.getLatLng().lng];renderMap();scheduleSave()});markers.push(m)});
+function renderMap(){if(!map||!current)return;if(droneHeightRing){droneHeightRing.remove();droneHeightRing=null}if(routeLine)routeLine.remove();if(aimLine)aimLine.remove();sketchLayers.forEach(layer=>layer.remove());sketchLayers=[];markers.forEach(x=>x.remove());markers=[];if(targetMarker)targetMarker.remove();targetMarker=null;const shot=getShot();if(!shot)return;ensureWaypointSelection();sketches(shot).forEach(points=>{if(Array.isArray(points)&&points.length>1&&points.every(coordsOk))sketchLayers.push(drawingLayer(shot,points))});routeLine=L.featureGroup([L.polyline(shot.route,{weight:20,opacity:0,bubblingMouseEvents:false}),L.polyline(shot.route,{color:'#2fb474',weight:4,opacity:.95,bubblingMouseEvents:false})]).addTo(map);routeLine.on('click',e=>offerWaypointInsertion(e.latlng));shot.route.forEach((p,i)=>{if(!coordsOk(p))return;const m=L.marker(p,{pane:'waypoints',draggable:!selectingWaypoints,icon:pointIcon(i)}).addTo(map);m.bindTooltip('Waypoint '+(i+1));m.on('click',()=>{ensureWaypointSelection();if(selectingWaypoints){if(selectedWaypoints.has(i))selectedWaypoints.delete(i);else selectedWaypoints.add(i);renderMap()}else selectWaypoint(i)});m.on('dragend',()=>{shot.route[i]=[m.getLatLng().lat,m.getLatLng().lng];renderMap();scheduleSave()});markers.push(m)});
  renderCameraTarget(shot);renderCones(shot);
  const active=shot.route[activeWaypoint];
  if(radiusEnabled()&&coordsOk(active)){
@@ -624,7 +631,7 @@ function applyBasemapStyle(value){
 }
 $('basemap-style').onchange=e=>applyBasemapStyle(e.target.value);
 applyBasemapStyle('standard');
-function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
+function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);map.createPane('waypoints').style.zIndex='640';L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
 
 function setupSketchEvents(){
  if(!map)return;

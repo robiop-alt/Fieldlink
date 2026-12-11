@@ -142,7 +142,6 @@
 
 
 /* Camera cones are physically attached to flight waypoints. */
-.waypoint-number[data-active="true"]{background:#e8a25d;color:#22190d;border-color:#ffdb96;box-shadow:0 0 0 4px rgba(232,162,93,.22)}
 .offset-planner #cone-waypoint{min-height:38px}
 @media(max-width:800px){
  .offset-planner #cone-waypoint{min-height:44px}
@@ -239,7 +238,6 @@
  min-height:39px;width:99px;padding:6px 8px;margin:0;
  font:11px 'DM Sans',sans-serif;border-radius:7px;
 }
-#planner-map .waypoint-number{box-shadow:0 1px 3px rgba(0,0,0,.5)}
 @media(max-width:800px){
  .map-top-controls{flex-wrap:wrap}
  .basemap-switch{gap:4px}
@@ -1679,7 +1677,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner #waypoint-checks label{display:flex;align-items:center;gap:4px;font-size:10px;margin:3px 0}
 .offset-planner #waypoint-checks input{width:15px;min-height:15px;height:15px;margin:0;accent-color:#edaa58}
 .offset-planner #select-all-waypoints{font-size:10px;padding:3px 6px;min-height:24px;margin-top:4px}
-.offset-planner .waypoint-number[data-selected="true"]{background:#e7a34c;color:#17251c;box-shadow:0 0 0 3px #ffca7b;border-color:#ffe3b5}
 .offset-planner .shot-item{display:grid;gap:4px;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center}
 .offset-planner .shot-item .shot-drag-handle{touch-action:none;cursor:grab;width:22px;min-width:22px;min-height:30px;padding:2px;background:transparent;border:0;color:#9db4a5;font-size:18px}
 .offset-planner .shot-order-buttons{display:flex;gap:2px}
@@ -1718,7 +1715,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner .waypoint-selection-actions{display:flex;gap:6px;align-items:center;margin-top:5px}
 .offset-planner .waypoint-selection-actions button{min-height:26px;font-size:10px;padding:3px 6px}
 .offset-planner .waypoint-editor.has-waypoint #map-waypoint{color:#ffd39a;border-color:#df9f52;background:#352b1f}
-.offset-planner .waypoint-number[data-active="true"]{background:#edaa58;color:#19271d;border-color:#ffe0ad;box-shadow:0 0 0 2px #edaa5855}
 .offset-planner .shot-preview-panel:not(.sim-expanded-settings) .shot-simulator-controls>:not(.shot-simulator-main):not(.sim-timeline):not(.sim-sun-controls):not(.sim-status){display:none!important}
 .offset-planner .shot-order-menu{min-width:22px}
 .offset-planner .shot-order-menu>summary{cursor:pointer;list-style:none;text-align:center;font-size:18px;padding:0 3px;color:#b8cebf}
@@ -1884,11 +1880,32 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner #planner-map.map-sketching,
 .offset-planner #planner-map.map-sketching .leaflet-pane{touch-action:none!important;cursor:crosshair}
 .offset-planner #planner-map.map-sketching .leaflet-marker-pane,
+.offset-planner #planner-map.map-sketching .leaflet-waypoints-pane,
 .offset-planner #planner-map.map-sketching .leaflet-overlay-pane path{pointer-events:none!important}
 
 /* Comfortable hit areas around the original compact map symbols. */
 .offset-planner .waypoint-hit,.offset-planner .marshal-marker-wrap{display:flex;align-items:center;justify-content:center}
-.offset-planner .waypoint-hit .waypoint-number{flex-shrink:0}
+#planner-map{isolation:isolate}
+.offset-planner .waypoint-hit .waypoint-number{
+ flex-shrink:0;background:var(--waypoint-fill,#234777);border-color:var(--waypoint-edge,#91c6ff);
+ color:#fff;box-shadow:0 1px 3px #0009;
+}
+.offset-planner .waypoint-number[data-color="1"]{--waypoint-fill:#8f3047;--waypoint-edge:#ff9cab}
+.offset-planner .waypoint-number[data-color="2"]{--waypoint-fill:#13625c;--waypoint-edge:#8ee0cf}
+.offset-planner .waypoint-number[data-color="3"]{--waypoint-fill:#61418c;--waypoint-edge:#d7b9ff}
+.offset-planner .waypoint-number[data-color="4"]{--waypoint-fill:#875022;--waypoint-edge:#ffc190}
+.offset-planner .waypoint-number[data-color="5"]{--waypoint-fill:#3c632e;--waypoint-edge:#b8e499}
+.offset-planner .waypoint-number[data-color="6"]{--waypoint-fill:#75295e;--waypoint-edge:#f2a7db}
+.offset-planner .waypoint-number[data-color="7"]{--waypoint-fill:#64531c;--waypoint-edge:#fbdf8c}
+.offset-planner .waypoint-hit .waypoint-number[data-selected="true"]{
+ outline:2px solid #fff;outline-offset:1px;
+}
+.offset-planner .waypoint-hit .waypoint-number[data-active="true"]{
+ box-shadow:0 0 0 2px #161f1b,0 0 0 5px #ffae57;
+}
+.offset-planner .waypoint-hit .waypoint-number[data-active="true"][data-selected="true"]{
+ outline-offset:5px;
+}
 .offset-planner .marshal-marker-wrap.map-object-selected{filter:drop-shadow(0 0 5px #fff)}
 .offset-planner #map-wp-previous,.offset-planner #map-wp-next{min-width:34px;min-height:44px;padding:4px;font-size:22px}
 .offset-planner .map-mode-status{position:absolute;z-index:800;top:10px;left:56px;right:10px;width:fit-content;max-width:calc(100% - 66px);padding:7px 10px;border:1px solid #557362;border-radius:7px;background:#14271eea;color:#e5f5e9;font-size:12px;pointer-events:none}
