@@ -98,6 +98,12 @@
   const planField = bar.querySelector('.field');
   bar.prepend(planGroup);
   planGroup.append(planField, options);
+  for (const label of [planField, picker.querySelector('label')]) {
+    const caption = document.createElement('span');
+    caption.className = 'studio-field-caption';
+    caption.textContent = label.firstChild.textContent.trim();
+    label.firstChild.replaceWith(caption);
+  }
   const actions = document.createElement('div');
   actions.className = 'studio-bar-actions';
   actions.append($('save-state'), $('export-plan'), $('print-plan'), details);
