@@ -103,6 +103,7 @@ function setShotTime(value){
 function readFields(){const shot=getShot();if(!shot||loading)return;syncDateDisplay();for(const key of ['name','description','drone','lens','date','time'])shot[key]=$('shot-'+key).value;const active=$('shot-list').querySelector('.active button:not(.shot-drag-handle)');if(active)active.textContent=shot.name||'Untitled shot';const selected=$('mobile-shot').options[activeShot];if(selected)selected.textContent=(activeShot+1)+'. '+(shot.name||'Untitled shot');if(shot.time)shot.sunHour=Number(shot.time.slice(0,2))+Number(shot.time.slice(3))/60;scheduleSave();document.dispatchEvent(new Event('offset:shot-time-changed'))}
 // Session history is isolated per plan. Map pan/zoom never creates edit steps.
 const histories=new Map();
+let selectedMapObject=null;
 let restoringHistory=false,selectedWaypoints=new Set(),selectionShot=null,selectingWaypoints=false;
 function editSnapshot(){return {name:current.name,shots:clone(current.shots),marshals:clone(current.marshals||[])}}
 function historyForPlan(){
@@ -194,7 +195,7 @@ function deleteSelectedWaypoints(){
 }
 function renderWaypointEditor(){
  ensureWaypointSelection();const shot=getShot(),cone=shot&&coneData(shot);
- $('erase-drawing').disabled=$('clear-shot').disabled=!shot?.route.length;
+ syncDeleteButtons();
  const picker=$('map-waypoint');picker.replaceChildren();
  (shot?.route||[]).forEach((_,i)=>{const option=document.createElement('option');option.value=i;option.textContent='WP '+(i+1);picker.append(option)});
  picker.value=activeWaypoint;picker.disabled=!cone;
@@ -330,6 +331,7 @@ function effectiveBearing(shot,index=activeWaypoint){
 }
 function selectWaypoint(index){
  const shot=getShot();if(!shot||!shot.route.length)return;
+ selectedMapObject=null;map?.closePopup();
  activeWaypoint=Math.max(0,Math.min(shot.route.length-1,index));renderMap();
  document.dispatchEvent(new CustomEvent('offset:waypoint-selected',{detail:{index:activeWaypoint}}));
 }
@@ -431,6 +433,7 @@ function renderMarshals(){
   const marker=L.marker(item.position,{draggable:true,icon:marshalIcon(),zIndexOffset:1100}).addTo(map);
   marker.on('popupopen',()=>marker.getElement()?.classList.add('map-object-selected'));
   marker.on('popupclose',()=>marker.getElement()?.classList.remove('map-object-selected'));
+  trackMapObject(getShot(),marker,()=>{map.closePopup();removeMarshal(item.id)});
   marker.bindTooltip(item.label||'Road marshal '+(i+1),{direction:'top',offset:[0,-20]});
   marker.on('dragend',()=>{
    const p=marker.getLatLng();item.position=[p.lat,p.lng];
@@ -472,6 +475,7 @@ function drawingLayer(shot,points){
  title.textContent='Map drawing';remove.type='button';remove.className='annotation-delete';remove.textContent='Delete drawing';
  popup.append(title,remove);
  remove.onclick=()=>{if(getShot()!==shot)return;const i=sketches(shot).indexOf(points);if(i<0)return;shot.sketches.splice(i,1);map.closePopup();renderMap();scheduleSave()};
+ trackMapObject(shot,group,()=>remove.click());
  group.bindPopup(popup);group.on('click',event=>{if(tool==='sketch')return;line.setStyle({weight:6});group.openPopup(event.latlng)});
  group.on('popupclose',()=>line.setStyle({weight:3}));
  return group;
@@ -489,6 +493,7 @@ function renderTextBoxes(shot){
   save.onclick=()=>{if(getShot()!==shot)return;const value=input.value.trim();if(!value){input.focus();return}box.text=value;map.closePopup();renderMap();scheduleSave()};
   const remove=document.createElement('button');remove.type='button';remove.className='annotation-delete';remove.textContent='Delete text box';
   remove.onclick=()=>{if(getShot()!==shot)return;const i=textBoxes(shot).indexOf(box);if(i<0)return;shot.textBoxes.splice(i,1);map.closePopup();renderMap();scheduleSave()};
+  trackMapObject(shot,marker,()=>remove.click());
   popup.append(input,save,remove);marker.bindPopup(popup,{maxWidth:260});textMarkers.push(marker);
  });
 }
@@ -741,13 +746,32 @@ $('delete-plan').onclick=async()=>{if(!current||!confirm('Delete the plan "'+cur
 $('add-shot').onclick=()=>{if(!current)return;readFields();current.shots.push(blankShot('Shot '+(current.shots.length+1)));activeShot=current.shots.length-1;render();renderMap();scheduleSave()};
 $('remove-shot').onclick=()=>deleteShot(activeShot);
 $('clear-shot').onclick=()=>{$('erase-drawing').click()};
-function deleteLastWaypoint(){
- const shot=getShot();if(!shot?.route.length)return;
- cones(shot);shot.route.pop();shot.waypointCones.pop();
- activeWaypoint=Math.min(activeWaypoint,Math.max(0,shot.route.length-1));
- render();renderMap();scheduleSave();
+function syncDeleteButtons(){
+ const shot=getShot();
+ const hasObject=selectedMapObject?.shot===shot&&!!shot;
+ const hasWaypoints=!!shot&&(selectedWaypoints.size>0||!selectingWaypoints&&coordsOk(shot.route[activeWaypoint]));
+ $('erase-drawing').disabled=$('clear-shot').disabled=!(hasObject||hasWaypoints);
 }
-$('erase-drawing').onclick=deleteLastWaypoint;
+function trackMapObject(shot,owner,remove){
+ owner.on('popupopen',()=>{
+  selectedMapObject={shot,owner,remove};syncDeleteButtons();
+  document.dispatchEvent(new Event('offset:map-object-selected'));
+ });
+ owner.on('popupclose',()=>{
+  if(selectedMapObject?.owner===owner)selectedMapObject=null;
+  syncDeleteButtons();
+ });
+}
+function deleteMarked(){
+ ensureWaypointSelection();
+ const shot=getShot();if(!shot)return;
+ if(selectedMapObject?.shot===shot){
+  const remove=selectedMapObject.remove;selectedMapObject=null;remove();syncDeleteButtons();return;
+ }
+ if(!selectedWaypoints.size&&!selectingWaypoints&&coordsOk(shot.route[activeWaypoint]))selectedWaypoints.add(activeWaypoint);
+ deleteSelectedWaypoints();
+}
+$('erase-drawing').onclick=deleteMarked;
 $('undo-point').onclick=()=>travelHistory('undo');
 $('fit-route').onclick=()=>{const shot=getShot();if(!map||!shot)return;const points=[...shot.route,...sketches(shot).flat(),...textBoxes(shot).map(box=>box.position).filter(coordsOk),...(shot.target?[shot.target]:[]),...roadMarshals().map(x=>x.position).filter(coordsOk)];if(points.length)map.fitBounds(L.latLngBounds(points).pad(.25),{maxZoom:16})};
 

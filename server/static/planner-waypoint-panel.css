@@ -28,3 +28,9 @@
 /* A visible map owns the editor; camera-only expanded mode keeps its quick controls. */
 .offset-planner .shot-preview-panel:not(.sim-expanded) #preview-pitch-controls,
 .offset-planner .shot-preview-panel.sim-expanded .shot-preview-view.sim-split #preview-pitch-controls{display:none!important}
+
+.offset-planner .waypoint-shot-speed{border-top:1px solid #456452;margin-top:10px;padding-top:8px}
+.offset-planner .waypoint-shot-speed>label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#e1eee5}
+.offset-planner .waypoint-shot-speed output{color:#efbd7b}
+.offset-planner .waypoint-shot-speed input{width:100%;margin:4px 0;accent-color:#efa959}
+.offset-planner .waypoint-shot-speed p{margin:2px 0 0;font-size:10px;color:#9fb5a5}
