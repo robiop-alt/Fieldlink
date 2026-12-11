@@ -615,10 +615,12 @@ function showCamera(){
  if(!playing){const plan=flightData(),at=plan.legs.slice(0,i).reduce((sum,n)=>sum+n,0);playElapsed=timeForDistance(at,plan.total);syncTimeline(plan.total)}
  if(overview){
   const C=window.Cesium;
-  setPlannedCameraView({
-   destination:C.Cartesian3.fromDegrees(point[1],point[0],heightAboveEllipsoid(s,point,i)+115),
-   orientation:{heading:core().getBearing()*rad,pitch:-58*rad,roll:0}
-  });
+  const target=C.Cartesian3.fromDegrees(point[1],point[0],heightAboveEllipsoid(s,point,i));
+  const overviewPitch=-58*rad,range=115/Math.sin(-overviewPitch);
+  viewer.scene.screenSpaceCameraController.enableCollisionDetection=false;
+  viewer.camera.lookAt(target,new C.HeadingPitchRange(core().getBearing()*rad,overviewPitch,range));
+  // Keep the centered pose and return to normal, terrain-aware navigation.
+  viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
  }else cameraAt(point,heightAboveEllipsoid(s,point,i),cameraDirection(s,i),pitch(s,i),cameraFov(s,i));
  setHud({waypoint:'WP '+(i+1)+' / '+points.length,lens:lensLabel(s),fps:fpsLabel(s),
   height:altitude(s,i),heading:cameraDirection(s,i),tilt:pitch(s,i),fov:fov(s,i)});
@@ -1466,8 +1468,9 @@ document.addEventListener('offset:shot-rendered',syncAutomaticPreview);
 document.addEventListener('offset:map-rendered',refresh);
 document.addEventListener('offset:waypoint-selected',()=>{
  if(!enabled||!viewer)return;
- stop(false);overview=false;$('sim-view').value='camera';showCamera();
- status('Waypoint '+(core().getActiveWaypoint()+1)+' · adjust height, tilt or drag the aim handle');
+ stop(false);showCamera();
+ const point='Waypoint '+(core().getActiveWaypoint()+1);
+ status(overview?'Orbit overview · centered on '+point:point+' · adjust height, tilt or drag the aim handle');
 });
 document.addEventListener('offset:waypoint-aimed',()=>{
  if(!enabled||!viewer)return;

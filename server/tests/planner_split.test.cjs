@@ -71,3 +71,38 @@ test('dragging target-following aim switches to manual and updates preview befor
  assert.equal(updated,1);assert.equal(rendered,0);assert.ok(events.includes('offset:waypoint-aimed'));
  handlers.dragend();assert.equal(saved,1);assert.equal(rendered,1);
 });
+
+test('Orbit overview aims at the selected waypoint in 3D and keeps free navigation available',()=>{
+ const points=[[59,10],[60,11]],identity=Symbol('identity'),calls=[];
+ const controller={enableCollisionDetection:true};
+ const camera={lookAt:(target,offset)=>calls.push([target,offset]),lookAtTransform:transform=>calls.push(transform)};
+ const $=nodes();
+ $('sim-view').value='overview';
+ const ctx=context(['showCamera'],{
+  $,rad:Math.PI/180,core:()=>({getShot:()=>({}),getActiveWaypoint:()=>1,getBearing:()=>80}),
+  window:{Cesium:{
+   Cartesian3:{fromDegrees:(...args)=>args},
+   HeadingPitchRange:class{constructor(heading,pitch,range){Object.assign(this,{heading,pitch,range})}},
+   Matrix4:{IDENTITY:identity}
+  }},
+  route:()=>points,viewer:{camera,scene:{screenSpaceCameraController:controller}},enabled:true,
+  playing:false,overview:true,playElapsed:0,stop(){},status(){},
+  syncQuickWaypointControls(){},flightData:()=>({legs:[100],total:100}),timeForDistance:()=>100,syncTimeline(){},
+  heightAboveEllipsoid:(_shot,_point,index)=>index===1?75:30,
+  cameraDirection:()=>80,pitch:()=>-10,altitude:()=>25,fov:()=>60,groundAt:()=>50,
+  setHud(){},lensLabel(){},fpsLabel(){},updateFlightMarker(){}
+ });
+ ctx.document={addEventListener:(_,handler)=>handler()};
+ const start=terrain.indexOf("document.addEventListener('offset:waypoint-selected'");
+ const end=terrain.indexOf("document.addEventListener('offset:waypoint-aimed'",start);
+ vm.runInContext(terrain.slice(start,end),ctx);
+ assert.equal(ctx.overview,true);
+ assert.equal($('sim-view').value,'overview');
+ assert.deepEqual(calls[0][0],[11,60,75]);
+ const offset=calls[0][1];
+ assert.equal(offset.heading,80*Math.PI/180);
+ assert.equal(offset.pitch,-58*Math.PI/180);
+ assert.ok(Math.abs(offset.range*Math.sin(-offset.pitch)-115)<1e-10);
+ assert.equal(calls[1],identity);
+ assert.equal(controller.enableCollisionDetection,false);
+});
