@@ -1,0 +1,7 @@
+.offset-planner button.sim-sun-date{
+ min-height:30px;padding:5px 8px;border:1px solid #4b6558;border-radius:6px;
+ background:rgba(34,56,45,.65);color:#d5e7da;font:10px 'DM Mono',monospace;
+ cursor:pointer;white-space:nowrap;
+}
+.offset-planner button.sim-sun-date:hover{background:#2b4636;border-color:#82a88e}
+.offset-planner .shot-preview-panel.sim-expanded:not(.sim-expanded-settings) .sim-sun-controls>button.sim-sun-date{display:inline-flex!important;align-items:center}
