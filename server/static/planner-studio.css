@@ -121,3 +121,55 @@ body.planner-studio{background:#0b1512}
 .studio-workspace-divider:hover::before,.studio-workspace-divider:focus-visible::before,.studio-workspace-resizing .studio-workspace-divider::before{background:#a8cbb3}
 .studio-workspace-resizing,.studio-workspace-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
 @media(max-width:850px){.studio-workspace-divider{display:none}}
+
+/* The waypoint strip occupies its own row so the map stays clear. */
+.planner-studio .studio-waypoint-editor[hidden],
+.planner-studio .studio-waypoint-adjustment[hidden]{
+ display:none;
+}
+.planner-studio .studio-waypoint-row,
+.planner-studio .studio-waypoint-nav,
+.planner-studio .studio-waypoint-fields{
+ display:flex;align-items:center;gap:4px;
+}
+.planner-studio .studio-waypoint-row{flex-wrap:wrap;justify-content:space-between}
+.planner-studio .studio-waypoint-fields{flex:1 1 auto;min-width:0}
+.planner-studio .studio-waypoint-row button,
+.planner-studio .studio-waypoint-row #map-waypoint{
+ min-height:44px;margin:0;padding:4px 7px;font-size:11px;
+}
+.planner-studio .studio-waypoint-nav button{min-width:36px;font-size:18px}
+.planner-studio .studio-waypoint-row #map-waypoint{width:70px}
+.planner-studio .studio-waypoint-fields button{
+ flex:1 1 auto;min-width:0;display:grid;justify-items:center;align-content:center;gap:2px;
+}
+.planner-studio .studio-waypoint-fields :is(output,#studio-heading-value){
+ color:#ffd39a;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.planner-studio .studio-waypoint-fields button[aria-expanded="true"]{
+ border-color:#d79d5c;background:#392e20;
+}
+.planner-studio .studio-waypoint-adjustment{
+ display:flex;gap:8px;align-items:center;padding:4px 0 0;
+}
+.planner-studio .studio-waypoint-adjustment :is(.precision-step,input){
+ height:44px;min-height:44px;margin:0;
+}
+.planner-studio .studio-waypoint-adjustment .precision-step{flex-basis:36px}
+.planner-studio .studio-waypoint-adjustment label{display:flex;align-items:center;gap:6px;font-size:11px}
+.planner-studio #map-wp-bearing{width:76px;font-size:16px}
+.planner-studio #studio-heading-follow{font-size:11px;color:#b5caba}
+
+.planner-studio .studio-shot-speed{position:relative}
+.planner-studio .studio-shot-speed summary{
+ display:flex;align-items:center;gap:6px;min-height:38px;padding:6px 8px;
+ border:1px solid #4b6558;border-radius:6px;background:#222e2f;
+ color:#d8e6dd;font-size:11px;white-space:nowrap;cursor:pointer;list-style:none;
+}
+.planner-studio .studio-shot-speed summary::-webkit-details-marker{display:none}
+.planner-studio .studio-shot-speed strong{color:#ffd39a}
+.planner-studio .studio-shot-speed>div{
+ position:absolute;z-index:5;left:0;top:calc(100% + 4px);
+ width:150px;padding:0 8px;border:1px solid #4b6558;border-radius:6px;background:#15231e;
+}
+.planner-studio .studio-shot-speed #sim-speed{display:block;height:44px;min-height:44px;margin:0}
