@@ -560,11 +560,50 @@ function updateCameraFrustum(horizontalFov=lastCameraHorizontalFov){
   fov:Math.min(Math.PI-.02,chosen),aspectRatio:aspect,near:.2,far:200000
  });
 }
+function installCameraNavigation(scene){
+ const controller=scene.screenSpaceCameraController;
+ controller.inertiaSpin=0;
+ controller.inertiaTranslate=0;
+ controller.inertiaZoom=0;
+ controller.maximumMovementRatio=.025;
+ controller.zoomFactor=1.8;
+ controller.minimumZoomDistance=1;
+ controller.enableCollisionDetection=false;
+ const startNavigation=()=>{
+  if(!playing&&controller.enableInputs)controller.enableCollisionDetection=true;
+ };
+ scene.canvas.addEventListener('wheel',startNavigation,{passive:true,capture:true});
+ scene.canvas.addEventListener('touchmove',startNavigation,{passive:true,capture:true});
+ scene.canvas.addEventListener('pointermove',event=>{
+  if(event.buttons||event.pointerType==='touch')startNavigation();
+ },{passive:true,capture:true});
+ scene.preRender.addEventListener(()=>{
+  if(controller.enableCollisionDetection&&controller.enableInputs&&!playing)keepCameraAboveGround(scene);
+ });
+}
+function keepCameraAboveGround(scene){
+ const camera=scene.camera,position=camera.positionCartographic;
+ if(!position)return;
+ // Cesium handles loaded photogrammetry. Keep a terrain or ellipsoid floor
+ // even if the visible tileset has a gap or is still streaming.
+ const terrainHeight=scene.globe.getHeight(position);
+ const floor=(Number.isFinite(terrainHeight)?terrainHeight:0)+scene.screenSpaceCameraController.minimumZoomDistance;
+ if(position.height>=floor)return;
+ camera.setView({
+  destination:window.Cesium.Cartesian3.fromRadians(position.longitude,position.latitude,floor),
+  orientation:{heading:camera.heading,pitch:camera.pitch,roll:camera.roll}
+ });
+}
+function setPlannedCameraView(options){
+ // Free navigation uses collision detection, while planned poses use their saved altitudes.
+ viewer.scene.screenSpaceCameraController.enableCollisionDetection=false;
+ viewer.camera.setView(options);
+}
 function cameraAt(position,height,heading,tilt,horizontalFov){
  if(!viewer||!position)return;
  const C=window.Cesium;
  updateCameraFrustum(horizontalFov);
- viewer.camera.setView({
+ setPlannedCameraView({
   destination:C.Cartesian3.fromDegrees(position[1],position[0],height),
   orientation:{heading:heading*rad,pitch:tilt*rad,roll:0}
  });
@@ -576,7 +615,7 @@ function showCamera(){
  if(!playing){const plan=flightData(),at=plan.legs.slice(0,i).reduce((sum,n)=>sum+n,0);playElapsed=timeForDistance(at,plan.total);syncTimeline(plan.total)}
  if(overview){
   const C=window.Cesium;
-  viewer.camera.setView({
+  setPlannedCameraView({
    destination:C.Cartesian3.fromDegrees(point[1],point[0],heightAboveEllipsoid(s,point,i)+115),
    orientation:{heading:core().getBearing()*rad,pitch:-58*rad,roll:0}
   });
@@ -797,7 +836,7 @@ async function loadBuildings(point,run,force=false){
    ?await C.Cesium3DTileset.fromUrl(
      await C.IonResource.fromAssetId(GOOGLE_ASSET_ID,{accessToken:ionReadToken}),
      {maximumScreenSpaceError:16,cacheBytes:96*1024*1024,
-      maximumCacheOverflowBytes:32*1024*1024,showCreditsOnScreen:true}
+      maximumCacheOverflowBytes:32*1024*1024,showCreditsOnScreen:true,enableCollision:true}
     )
    :await C.Cesium3DTileset.fromUrl(BUILDING_TILESET_URL,{
      maximumScreenSpaceError:12,cacheBytes:96*1024*1024,
@@ -1128,6 +1167,7 @@ async function initialise(run){
   navigationHelpButton:false,vrButton:false,shouldAnimate:false,
   scene3DOnly:true,requestRenderMode:false
  });
+ installCameraNavigation(viewer.scene);
  currentImageryLayer=layer;
  adaptivePenalty=0;cameraMoving=false;
  viewer.camera.moveStart.addEventListener(()=>{
