@@ -5,7 +5,7 @@
  const key = 'offset-planner-display-preferences-v1';
  const settings = {
   'sim-3d-source': {default: 'google', values: ['google', 'reearth']},
-  'sim-imagery': {default: 'street', values: ['street', 'satellite']},
+  'sim-imagery': {default: 'street', values: ['street']},
   'sim-building-style': {default: 'original', values: ['original', 'natural', 'contrast']},
   'sim-quality': {default: 'auto', values: ['auto', 'performance', 'quality']},
   'sim-hud-toggle': {default: true},
