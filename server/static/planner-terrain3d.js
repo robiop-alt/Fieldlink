@@ -9,7 +9,7 @@ let viewer=null,buildingTileset=null,enabled=false,loadingSdk=null,epoch=0;
 let terrainProvider=null,terrainHeights=[],terrainSignature='',terrainEpoch=0,terrainReady=false;
 let playing=false,raf=0,lastTime=0,playElapsed=0,activeDrag=null,dragHandler=null;
 let activeFlightPlan=null;
-let overview=false,buildingEpoch=0,visibleBuildingTiles=0;
+let overview=false,orbitBounds=null,buildingEpoch=0,visibleBuildingTiles=0;
 let currentImageryLayer=null,flightMarker=null,flightRadiusCircle=null;
 let splitMap=null,splitDrone=null,splitArrow=null,splitFov=null,splitMounts=[],splitNeedsFit=false;
 let sunSnapshot=null,cameraFocus=false,aimPreviewFrame=0;
@@ -608,20 +608,30 @@ function cameraAt(position,height,heading,tilt,horizontalFov){
   orientation:{heading:heading*rad,pitch:tilt*rad,roll:0}
  });
 }
+function frameOrbitOverview(){
+ if(!orbitBounds)return;
+ const C=window.Cesium,{camera,scene}=viewer;
+ const {clientWidth,clientHeight}=scene.canvas;
+ if(!clientWidth||!clientHeight)return;
+ const aspect=clientWidth/clientHeight,fieldOfView=60*rad,pitch=-58*rad;
+ const shortHalfFov=Math.atan(.8*Math.tan(fieldOfView/2)*Math.min(aspect,1/aspect));
+ const range=Math.max(115/Math.sin(-pitch),orbitBounds.radius/Math.sin(shortHalfFov));
+ scene.screenSpaceCameraController.enableCollisionDetection=false;
+ camera.frustum=new C.PerspectiveFrustum({
+  fov:fieldOfView,aspectRatio:aspect,near:.5,far:Math.max(200000,range+orbitBounds.radius+10000)
+ });
+ camera.lookAt(orbitBounds.center,new C.HeadingPitchRange(cameraDirection(core()?.getShot(),0)*rad,pitch,range));
+ // Keep the framed pose and return to normal, terrain-aware navigation.
+ camera.lookAtTransform(C.Matrix4.IDENTITY);
+}
 function showCamera(){
  const s=core()?.getShot(),points=route(s);if(!viewer||!points.length)return;
  const i=Math.min(core().getActiveWaypoint(),points.length-1),point=points[i];
  syncQuickWaypointControls();
  if(!playing){const plan=flightData(),at=plan.legs.slice(0,i).reduce((sum,n)=>sum+n,0);playElapsed=timeForDistance(at,plan.total);syncTimeline(plan.total)}
- if(overview){
-  const C=window.Cesium;
-  const target=C.Cartesian3.fromDegrees(point[1],point[0],heightAboveEllipsoid(s,point,i));
-  const overviewPitch=-58*rad,range=115/Math.sin(-overviewPitch);
-  viewer.scene.screenSpaceCameraController.enableCollisionDetection=false;
-  viewer.camera.lookAt(target,new C.HeadingPitchRange(core().getBearing()*rad,overviewPitch,range));
-  // Keep the centered pose and return to normal, terrain-aware navigation.
-  viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
- }else cameraAt(point,heightAboveEllipsoid(s,point,i),cameraDirection(s,i),pitch(s,i),cameraFov(s,i));
+ $('sim-reset').setAttribute('aria-label',overview?'Frame all waypoints':'Return to selected waypoint');
+ if(overview)frameOrbitOverview();
+ else cameraAt(point,heightAboveEllipsoid(s,point,i),cameraDirection(s,i),pitch(s,i),cameraFov(s,i));
  setHud({waypoint:'WP '+(i+1)+' / '+points.length,lens:lensLabel(s),fps:fpsLabel(s),
   height:altitude(s,i),heading:cameraDirection(s,i),tilt:pitch(s,i),fov:fov(s,i)});
  updateFlightMarker([point[0],point[1],heightAboveEllipsoid(s,point,i)],altitude(s,i),groundAt(point,i),cameraDirection(s,i),fov(s,i));
@@ -631,15 +641,17 @@ function showCamera(){
   $('sim-waypoint-tilt-label').textContent=Math.round(pitch(s,i))+'°';
  }
 }
-function resetCamera(){stop();showCamera();status(overview?'Orbit overview. Drag to inspect the buildings.':'Drone camera at selected waypoint.')}
+function resetCamera(){stop();showCamera();status(overview?'Orbit overview · framing the whole route':'Drone camera at selected waypoint.')}
 function markerLabel(index){return 'WP '+(index+1)}
 function renderRoute(){
  if(!viewer)return;
  const C=window.Cesium,s=core()?.getShot(),points=route(s);
- viewer.entities.removeAll();flightMarker=null;flightRadiusCircle=null;
+ viewer.entities.removeAll();flightMarker=null;flightRadiusCircle=null;orbitBounds=null;
  if(!points.length)return;
+ const positions=points.map((p,i)=>C.Cartesian3.fromDegrees(p[1],p[0],heightAboveEllipsoid(s,p,i)));
+ const samples=[];
  if(points.length>1){
-  const plan=flightData(),samples=[];
+  const plan=flightData();
   const perLeg=Math.max(3,Math.min(14,Math.floor(400/plan.legs.length)));
   for(let i=0;i<plan.legs.length;i++){
    for(let k=0;k<perLeg;k++){
@@ -647,8 +659,7 @@ function renderRoute(){
     samples.push(C.Cartesian3.fromDegrees(p[1],p[0],p[2]));
    }
   }
-  const last=points.length-1,p=points[last];
-  samples.push(C.Cartesian3.fromDegrees(p[1],p[0],heightAboveEllipsoid(s,p,last)));
+  samples.push(positions[positions.length-1]);
   viewer.entities.add({polyline:{positions:samples,width:3,
    material:C.Color.fromCssColorString('#58eb99').withAlpha(.78),clampToGround:false}});
   const first=points[0];
@@ -679,6 +690,7 @@ function renderRoute(){
    show:overview
   });
  }
+ orbitBounds=C.BoundingSphere.fromPoints([...positions,...samples]);
  if(points.length===1){
   const p=points[0],height=altitude(s,0),ground=groundAt(p,0);
   flightRadiusCircle=viewer.entities.add({
@@ -693,10 +705,10 @@ function renderRoute(){
    },show:overview&&heightRadiusVisible()
   });
  }
- points.forEach((p,i)=>{
+ positions.forEach((position,i)=>{
   const entry=viewer.entities.add({
    name:markerLabel(i),
-   position:C.Cartesian3.fromDegrees(p[1],p[0],heightAboveEllipsoid(s,p,i)),
+   position,
    point:{pixelSize:i===core().getActiveWaypoint()?15:12,
     color:C.Color.fromCssColorString(i===core().getActiveWaypoint()?'#b2ff94':'#47d695'),
     outlineColor:C.Color.BLACK,outlineWidth:2,
@@ -1225,7 +1237,7 @@ function destroy(){
  terrainEpoch++;terrainHeights=[];terrainSignature='';terrainProvider=null;terrainReady=false;
  if(dragHandler){dragHandler.destroy();dragHandler=null}
  if(viewer){viewer.destroy();viewer=null}
- lastCameraHorizontalFov=null;
+ lastCameraHorizontalFov=null;orbitBounds=null;
  clearSplitMap();sunSnapshot=null;
  currentImageryLayer=null;flightMarker=null;flightRadiusCircle=null;
  activeDrag=null;
@@ -1372,7 +1384,7 @@ $('sim-seek').addEventListener('input',event=>scrubFlight(event.target.value));
 $('sim-reset').addEventListener('click',resetCamera);
 $('sim-view').addEventListener('change',event=>{
  stop();overview=event.target.value==='overview';showCamera();
- status(overview?'Orbit overview: drag the city to inspect the route.':'Drone camera: view from the selected waypoint.');
+ status(overview?'Orbit overview · framing the whole route':'Drone camera: view from the selected waypoint.');
 });
 $('sim-edit').addEventListener('change',event=>{
  if(!viewer)return;
@@ -1470,7 +1482,7 @@ document.addEventListener('offset:waypoint-selected',()=>{
  if(!enabled||!viewer)return;
  stop(false);showCamera();
  const point='Waypoint '+(core().getActiveWaypoint()+1);
- status(overview?'Orbit overview · centered on '+point:point+' · adjust height, tilt or drag the aim handle');
+ status(overview?'Orbit overview · '+point+' selected':point+' · adjust height, tilt or drag the aim handle');
 });
 document.addEventListener('offset:waypoint-aimed',()=>{
  if(!enabled||!viewer)return;
@@ -1546,7 +1558,10 @@ $('sim-split-divider').addEventListener('dblclick',()=>setSplitShare(.43,true));
 setSplitShare(splitShare);
 
 const viewportObserver=new ResizeObserver(()=>{
- if(enabled&&viewer){viewer.resize();updateCameraFrustum()}
+ if(!enabled||!viewer)return;
+ viewer.resize();
+ if(overview&&!viewer.scene.screenSpaceCameraController.enableCollisionDetection)frameOrbitOverview();
+ else updateCameraFrustum();
 });
 viewportObserver.observe($('shot-preview-terrain'));
 

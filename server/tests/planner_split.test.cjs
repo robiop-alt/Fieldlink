@@ -72,24 +72,26 @@ test('dragging target-following aim switches to manual and updates preview befor
  handlers.dragend();assert.equal(saved,1);assert.equal(rendered,1);
 });
 
-test('Orbit overview aims at the selected waypoint in 3D and keeps free navigation available',()=>{
+test('Orbit overview frames the entire route on wide and narrow screens while staying active on waypoint selection',()=>{
  const points=[[59,10],[60,11]],identity=Symbol('identity'),calls=[];
+ const center={x:1,y:2,z:3},orbitBounds={center,radius:230};
  const controller={enableCollisionDetection:true};
+ const canvas={clientWidth:900,clientHeight:600};
  const camera={lookAt:(target,offset)=>calls.push([target,offset]),lookAtTransform:transform=>calls.push(transform)};
  const $=nodes();
  $('sim-view').value='overview';
- const ctx=context(['showCamera'],{
-  $,rad:Math.PI/180,core:()=>({getShot:()=>({}),getActiveWaypoint:()=>1,getBearing:()=>80}),
+ const ctx=context(['showCamera','frameOrbitOverview'],{
+  $,rad:Math.PI/180,core:()=>({getShot:()=>({}),getActiveWaypoint:()=>1}),
   window:{Cesium:{
-   Cartesian3:{fromDegrees:(...args)=>args},
+   PerspectiveFrustum:class{constructor(options){Object.assign(this,options)}},
    HeadingPitchRange:class{constructor(heading,pitch,range){Object.assign(this,{heading,pitch,range})}},
    Matrix4:{IDENTITY:identity}
   }},
-  route:()=>points,viewer:{camera,scene:{screenSpaceCameraController:controller}},enabled:true,
+  route:()=>points,viewer:{camera,scene:{canvas,screenSpaceCameraController:controller}},enabled:true,orbitBounds,
   playing:false,overview:true,playElapsed:0,stop(){},status(){},
   syncQuickWaypointControls(){},flightData:()=>({legs:[100],total:100}),timeForDistance:()=>100,syncTimeline(){},
   heightAboveEllipsoid:(_shot,_point,index)=>index===1?75:30,
-  cameraDirection:()=>80,pitch:()=>-10,altitude:()=>25,fov:()=>60,groundAt:()=>50,
+  cameraDirection:(_shot,index)=>index===0?25:80,pitch:()=>-10,altitude:()=>25,fov:()=>60,groundAt:()=>50,
   setHud(){},lensLabel(){},fpsLabel(){},updateFlightMarker(){}
  });
  ctx.document={addEventListener:(_,handler)=>handler()};
@@ -98,11 +100,25 @@ test('Orbit overview aims at the selected waypoint in 3D and keeps free navigati
  vm.runInContext(terrain.slice(start,end),ctx);
  assert.equal(ctx.overview,true);
  assert.equal($('sim-view').value,'overview');
- assert.deepEqual(calls[0][0],[11,60,75]);
- const offset=calls[0][1];
- assert.equal(offset.heading,80*Math.PI/180);
- assert.equal(offset.pitch,-58*Math.PI/180);
- assert.ok(Math.abs(offset.range*Math.sin(-offset.pitch)-115)<1e-10);
+ assert.equal($('sim-reset').attrs['aria-label'],'Frame all waypoints');
+ assert.equal(calls[0][0],center);
+ const wide=calls[0][1];
+ assert.equal(wide.heading,25*Math.PI/180);
+ assert.equal(wide.pitch,-58*Math.PI/180);
+ const wideHalfAngle=Math.atan(Math.tan(camera.frustum.fov/2)/camera.frustum.aspectRatio);
+ assert.ok(Math.asin(orbitBounds.radius/wide.range)<wideHalfAngle);
  assert.equal(calls[1],identity);
  assert.equal(controller.enableCollisionDetection,false);
+
+ canvas.clientWidth=300;
+ ctx.frameOrbitOverview();
+ const narrow=calls[2][1];
+ const narrowHalfAngle=Math.atan(Math.tan(camera.frustum.fov/2)*camera.frustum.aspectRatio);
+ assert.ok(narrow.range>wide.range);
+ assert.ok(Math.asin(orbitBounds.radius/narrow.range)<narrowHalfAngle);
+
+ orbitBounds.radius=0;
+ ctx.frameOrbitOverview();
+ const single=calls[4][1];
+ assert.ok(Math.abs(single.range*Math.sin(-single.pitch)-115)<1e-10);
 });
