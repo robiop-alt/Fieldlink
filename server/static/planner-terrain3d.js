@@ -899,11 +899,13 @@ function drawFlight(distance,plan=flightData()){
  return Math.round(h);
 }
 function stop(reset=true){
+ const wasPlaying=playing;
  playing=false;cancelAnimationFrame(raf);raf=0;lastTime=0;
  activeFlightPlan=null;
  if(reset)playElapsed=0;
  updatePlayButton();syncTimeline(flightData().total);
  queueStillQuality();
+ if(wasPlaying)document.dispatchEvent(new Event('offset:sim-stopped'));
 }
 function play(){
  if(!viewer)return;
@@ -1166,12 +1168,14 @@ async function initialise(run){
  installEditing();
  overlay('');
  renderRoute();showCamera();
+ document.dispatchEvent(new Event('offset:sim-ready'));
  applySplitLayout();applySun();
  sampleRouteTerrain(run);
  status('3D camera follows each waypoint camera cone · sampling terrain heights.');
  loadBuildings(route(core()?.getShot())[core()?.getActiveWaypoint()]||route(core()?.getShot())[0],run);
 }
 function destroy(){
+ document.dispatchEvent(new Event('offset:sim-destroying'));
  stop();
  clearTimeout(stillQualityTimer);stillQualityTimer=null;cameraMoving=false;adaptivePenalty=0;
  discardBuildingTileset();
@@ -1283,6 +1287,7 @@ function refresh(){
  const signature=JSON.stringify(points);
  if(signature!==terrainSignature){terrainHeights=[];terrainSignature='';}
  renderRoute();showCamera();
+ document.dispatchEvent(new Event('offset:sim-ready'));
  applySplitLayout();applySun();
  sampleRouteTerrain(run);
  loadBuildings(points[core().getActiveWaypoint()]||points[0],run);
@@ -1470,4 +1475,32 @@ const viewportObserver=new ResizeObserver(()=>{
 });
 viewportObserver.observe($('shot-preview-terrain'));
 
+// Small presentation bridge: capture code cannot mutate the saved shot.
+window.OFFSETPlannerPresentation={
+ viewer:()=>enabled&&viewer&&!viewer.isDestroyed()?viewer:null,
+ plan:flightData,status,play,stop,isPlaying:()=>playing,
+ prepare(){
+  stop();overview=false;$('sim-view').value='camera';
+  const plan=flightData();drawFlight(0,plan);syncTimeline(plan.total);
+ },
+ resize(){if(viewer&&!viewer.isDestroyed()){viewer.resize();updateCameraFrustum()}},
+ enter(){
+  if(!viewer||viewer.isDestroyed())return null;
+  const current=viewer,panel=document.querySelector('.shot-preview-panel');
+  const expanded=panel.classList.contains('sim-expanded'),layout=$('sim-layout').value;
+  const entities=current.entities.show,inputs=current.scene.screenSpaceCameraController.enableInputs;
+  const priorOverview=overview;
+  $('sim-layout').value='camera';overview=false;$('sim-view').value='camera';
+  current.entities.show=false;current.scene.screenSpaceCameraController.enableInputs=false;
+  setExpanded(true);applySplitLayout();
+  if(!playing)showCamera();
+  return ()=>{
+   if(current.isDestroyed())return;
+   current.entities.show=entities;current.scene.screenSpaceCameraController.enableInputs=inputs;
+   if(!expanded)setExpanded(false);
+   $('sim-layout').value=layout;overview=priorOverview;$('sim-view').value=overview?'overview':'camera';
+   applySplitLayout();current.resize();if(!playing)showCamera();
+  };
+ }
+};
 })();

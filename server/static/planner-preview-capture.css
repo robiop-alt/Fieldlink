@@ -1,0 +1,18 @@
+.offset-planner .shot-preview-panel.sim-clean>:not(#shot-preview-view):not(.sim-clean-return){display:none!important}
+.offset-planner .shot-preview-panel.sim-clean #shot-preview-view{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;display:block!important;margin:0!important;border:0!important;border-radius:0!important}
+.offset-planner .shot-preview-panel.sim-clean #shot-preview-terrain{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}
+.offset-planner .shot-preview-panel.sim-clean #sim-camera-hud,
+.offset-planner .shot-preview-panel.sim-clean #preview-pitch-controls,
+.offset-planner .shot-preview-panel.sim-clean #sim-split-map,
+.offset-planner .shot-preview-panel.sim-clean #sim-split-divider{display:none!important}
+.offset-planner .shot-preview-panel .sim-clean-return{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);z-index:100;opacity:0;pointer-events:none;min-height:40px}
+.offset-planner .shot-preview-panel.sim-clean-reveal .sim-clean-return,
+.offset-planner .shot-preview-panel.sim-clean .sim-clean-return:focus-visible{opacity:1;pointer-events:auto}
+.sim-recording-result{color:#e7f2eb;background:#10201c;border:1px solid #436052;border-radius:14px;padding:18px;width:min(90vw,720px);max-height:90dvh;overflow:auto}
+.sim-recording-result::backdrop{background:rgba(0,0,0,.7)}
+.sim-recording-result h2{font-size:17px;margin:0 0 12px}
+.sim-recording-result video{display:block;width:100%;max-height:55dvh;background:#000;border-radius:8px}
+.sim-recording-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.sim-recording-save{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 12px;border:1px solid #5a7565;border-radius:8px;background:#263a31;color:#e7f2eb;text-decoration:none;font-size:13px}
+.sim-recording-result p{font-size:12px;line-height:1.5;color:#bfcebe}
+#sim-clean[hidden],#sim-record[hidden],.sim-clean-return[hidden]{display:none!important}

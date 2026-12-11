@@ -1,0 +1,163 @@
+(()=>{'use strict';
+const $=id=>document.getElementById(id),bridge=()=>window.OFFSETPlannerPresentation;
+const panel=document.querySelector('.shot-preview-panel');
+const view=$('shot-preview-view');
+let clean=false,restore=null,session=null,revealTimer=0,lastURL=null;
+const cleanButton=document.createElement('button');
+cleanButton.type='button';cleanButton.className='secondary';cleanButton.textContent='Clean view';
+cleanButton.id='sim-clean';cleanButton.setAttribute('aria-pressed','false');
+const recordButton=document.createElement('button');
+recordButton.type='button';recordButton.className='secondary';recordButton.textContent='Record shot';recordButton.id='sim-record';
+panel.querySelector('.preview-actions').prepend(cleanButton,recordButton);
+const back=document.createElement('button');
+back.type='button';back.className='secondary sim-clean-return';back.textContent='Show controls';
+back.setAttribute('aria-label','Show preview controls. Tap the image or press Escape to return.');
+back.hidden=true;panel.append(back);
+const result=document.createElement('dialog');result.className='sim-recording-result';
+const title=document.createElement('h2');title.textContent='Shot recording';
+const message=document.createElement('p');message.setAttribute('role','status');
+const video=document.createElement('video');video.controls=true;video.playsInline=true;video.preload='metadata';
+const actions=document.createElement('div');actions.className='sim-recording-actions';
+const save=document.createElement('a');save.className='sim-recording-save';save.textContent='Download video';
+const share=document.createElement('button');share.type='button';share.textContent='Save / Share video';
+const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='Close';
+close.addEventListener('click',()=>result.close());actions.append(save,share,close);result.append(title,video,actions,message);document.body.append(result);
+result.addEventListener('close',()=>video.pause());
+
+function mimeType(Recorder=window.MediaRecorder){
+ if(!Recorder)return null;
+ for(const type of ['video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']){
+  if(Recorder.isTypeSupported?.(type))return type;
+ }
+ return null;
+}
+function dimensions(width,height){
+ const scale=Math.min(1,1920/Math.max(1,width),1080/Math.max(1,height));
+ return [Math.max(2,Math.floor(width*scale/2)*2),Math.max(2,Math.floor(height*scale/2)*2)];
+}
+function filename(name,type){
+ return (String(name||'Shot').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').trim().slice(0,100)||'Shot')+'-preview.'+(type.includes('mp4')?'mp4':'webm');
+}
+// Export the pure format helpers for browser-independent regression tests.
+window.OFFSETPreviewRecording={mimeType,dimensions,filename};
+
+function ready(){
+ const available=!!bridge()?.viewer();
+ cleanButton.hidden=recordButton.hidden=!available;
+ recordButton.disabled=!available||!mimeType()||!HTMLCanvasElement.prototype.captureStream;
+ recordButton.title=recordButton.disabled?'Video recording is unavailable in this browser. Clean view is still available.':'Record the shot from the first waypoint';
+}
+function enterClean(){
+ if(clean)return;
+ restore=bridge()?.enter();if(!restore)return;
+ clean=true;panel.classList.add('sim-clean');cleanButton.setAttribute('aria-pressed','true');
+ back.hidden=false;back.textContent=session?'Stop recording':'Show controls';
+ bridge().resize();
+}
+function leaveClean(){
+ if(!clean)return;
+ clearTimeout(revealTimer);clean=false;panel.classList.remove('sim-clean','sim-clean-reveal');back.hidden=true;
+ cleanButton.setAttribute('aria-pressed','false');restore?.();restore=null;
+}
+function reveal(){
+ if(!clean)return;
+ panel.classList.add('sim-clean-reveal');clearTimeout(revealTimer);
+ revealTimer=setTimeout(()=>panel.classList.remove('sim-clean-reveal'),3000);
+}
+function credits(viewer){
+ const container=viewer.bottomContainer;
+ const text=[container?.innerText||''];
+ container?.querySelectorAll('img').forEach(img=>text.push(img.alt||img.title||''));
+ return [...new Set(text.join(' ').replace(/\s+/g,' ').trim().split(/\s*•\s*/))].filter(Boolean).join(' · ');
+}
+function drawFrame(state){
+ const {canvas,ctx,source,viewer}=state;
+ const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+ const width=source.width*scale,height=source.height*scale;
+ ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.drawImage(source,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
+ // Credits are DOM in Cesium, so explicitly include them in the saved video.
+ const attribution=credits(viewer)||'Cesium · Terrain: Re:Earth / Mapterhorn';
+ const size=Math.max(11,Math.round(canvas.width/110));ctx.font=size+'px sans-serif';
+ const lines=[];let line='';
+ for(const word of attribution.split(' ')){
+  if(line&&ctx.measureText(line+' '+word).width>canvas.width-20){lines.push(line);line=word}else line+=(line?' ':'')+word;
+ }
+ if(line)lines.push(line);
+ const lineHeight=size+4,top=canvas.height-lines.length*lineHeight-8;
+ ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(0,top-4,canvas.width,canvas.height-top+4);
+ ctx.fillStyle='#fff';lines.forEach((text,i)=>ctx.fillText(text,10,top+size+i*lineHeight));
+}
+function cleanup(state){
+ clearTimeout(state.timer);state.removeRender?.();state.removeRender=null;
+ state.stream?.getTracks().forEach(track=>track.stop());
+}
+function finish(note=''){
+ if(!session)return;
+ const state=session;if(note)state.note=note;
+ if(!state.started){cleanup(state);session=null;leaveClean();ready();return}
+ if(state.recorder?.state!=='inactive')state.recorder.stop();
+}
+function showResult(state){
+ if(lastURL)URL.revokeObjectURL(lastURL);
+ const type=state.recorder.mimeType||state.type,blob=new Blob(state.chunks,{type});
+ if(!blob.size){message.textContent='No video was captured. Try recording again.';video.hidden=true;actions.hidden=true;actions.append(close);result.append(close);result.showModal();return}
+ const file=new File([blob],filename(state.name,type),{type});
+ lastURL=URL.createObjectURL(blob);video.hidden=false;video.src=lastURL;actions.hidden=false;actions.append(close);
+ save.href=lastURL;save.download=file.name;save.target='_blank';save.rel='noopener';
+ share.hidden=!navigator.canShare?.({files:[file]});
+ share.onclick=async()=>{try{await navigator.share({files:[file],title:'Shot preview'})}catch(error){if(error.name!=='AbortError')message.textContent='Sharing failed. Use Download video instead.'}};
+ message.textContent=(state.note?state.note+' ':'')+'Video ready. On iPad, use Save / Share video → Save to Files. Recording has no audio.';
+ result.showModal();
+}
+async function record(){
+ const api=bridge(),viewer=api?.viewer(),type=mimeType();
+ if(session||!viewer||!type)return;
+ const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
+ const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',chunks:[],bytes:0,frames:0};
+ try{
+  // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
+  api.prepare();session=state;enterClean();
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  if(session!==state)return;
+  api.prepare();
+  state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
+  state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
+  state.stream=state.canvas.captureStream(30);
+  state.recorder=new MediaRecorder(state.stream,{mimeType:type,videoBitsPerSecond:6000000});
+  state.recorder.ondataavailable=event=>{if(event.data.size){state.chunks.push(event.data);state.bytes+=event.data.size;if(state.bytes>128*1024*1024)finish('Recording stopped at the size limit. The video contains a partial shot.')}};
+  state.recorder.onerror=()=>{state.failed=true;finish('Video encoding failed.');};
+  state.recorder.onstop=()=>{
+   cleanup(state);if(session===state)session=null;
+   api.stop();leaveClean();recordButton.disabled=false;ready();
+   if(state.failed||!state.frames){api.status('Recording failed. No complete video was saved. Try again in Safari.');return}
+   showResult(state);
+  };
+  state.removeRender=viewer.scene.postRender.addEventListener(()=>{
+   try{
+    drawFrame(state);state.frames++;
+    if(state.recorder.state==='inactive'&&!state.started){
+     state.started=true;clearTimeout(state.timer);state.recorder.start(1000);api.play();
+     state.timer=setTimeout(()=>finish('Recording stopped after five minutes. The video contains a partial shot.'),300000);
+    }
+   }catch(error){state.failed=true;finish();api.status('Recording unavailable: '+error.message)}
+  });
+  back.textContent='Stop recording';recordButton.disabled=true;
+  state.timer=setTimeout(()=>{if(!state.started){cleanup(state);session=null;leaveClean();ready();api.status('No 3D frames were available to record. Try again.')}},10000);
+ }catch(error){cleanup(state);session=null;leaveClean();ready();api.status('Recording unavailable: '+error.message)}
+}
+cleanButton.addEventListener('click',()=>{
+ if(clean){leaveClean();return}
+ enterClean();if(clean&&!bridge().isPlaying()&&bridge().plan().points.length>1)bridge().play();
+});recordButton.addEventListener('click',record);
+back.addEventListener('click',()=>{if(session)finish();else leaveClean()});
+back.addEventListener('focus',reveal);
+view.addEventListener('pointerup',reveal);
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&clean){event.preventDefault();event.stopImmediatePropagation();if(session)finish();else leaveClean()}},true);
+document.addEventListener('offset:sim-stopped',()=>{if(session?.started)finish()});
+document.addEventListener('offset:sim-destroying',()=>{if(session){session.note='Preview closed. The video contains a partial shot.';finish()}leaveClean()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)finish('Recording paused because the page was hidden. The video contains a partial shot.')});
+for(const name of ['offset:sim-ready','offset:preview-mode-changed'])document.addEventListener(name,ready);
+window.addEventListener('pagehide',()=>{if(session){cleanup(session);try{session.recorder?.stop()}catch{}session=null}if(lastURL)URL.revokeObjectURL(lastURL)});
+ready();
+})();
