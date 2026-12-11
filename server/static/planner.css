@@ -1964,3 +1964,8 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner .shot-preview-view #preview-pitch-controls span{font-size:9px;min-width:0}
 .offset-planner .shot-preview-view #sim-height-quick{height:30px;min-height:30px}
 .offset-planner .shot-preview-view #preview-pitch-controls .sim-height-quick{font-size:10px;gap:2px}
+
+.camera-target-hit{display:grid;place-items:center}
+.camera-target-hit.is-selected .camera-target{
+ border-color:#fff1dc;background:#633d29;box-shadow:0 0 0 3px #fbb461,0 0 0 5px #20140c80;
+}

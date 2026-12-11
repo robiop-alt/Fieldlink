@@ -548,7 +548,48 @@ function updateStats(){
  const modes={route:'Path · tap to add a waypoint',sketch:'Draw · drag to draw. Choose Move to pan.',camera:'Target · tap to place camera target',marshal:'Guard · tap to place a road marshal',text:'Text · tap to add a text box',measure:'Measure · tap two points'};
  const badge=$('map-mode-status');badge.hidden=!modes[tool];badge.textContent=modes[tool]||'';
  const shot=getShot();const n=shot?.route.length||0;let distance=0;if(map&&shot)for(let i=1;i<n;i++)distance+=map.distance(shot.route[i-1],shot.route[i]);$('route-stats').textContent=n+' waypoint'+(n===1?'':'s')+' · '+(distance>=1000?(distance/1000).toFixed(2)+' km':Math.round(distance)+' m');$('map-help').textContent=tool==='measure'?(measurementPoints.length===0?'Tap the first point to measure a straight-line map distance.':measurementPoints.length===1?'Tap the second point. Distance is approximate and horizontal.':'Approximate horizontal distance. Tap to start a new measurement; tap the ruler to close.'):tool==='route'?'Tap the map to add points. Drag a point to adjust it.':tool==='camera'?'Tap where the camera should point.':tool==='marshal'?'Tap a street to place a red road marshal. Drag to move; tap to edit or remove.':tool==='text'?'Tap the map to place a text box. Tap existing text to edit or delete; drag to move.':tool==='sketch'?'Draw in red. Choose Move to pan the map or tap a drawing to delete it.':'Pan and zoom the map, or choose a drawing tool.'}
-function renderMap(){if(!map||!current)return;if(droneHeightRing){droneHeightRing.remove();droneHeightRing=null}if(routeLine)routeLine.remove();if(aimLine)aimLine.remove();sketchLayers.forEach(layer=>layer.remove());sketchLayers=[];markers.forEach(x=>x.remove());markers=[];if(targetMarker)targetMarker.remove();targetMarker=null;const shot=getShot();if(!shot)return;ensureWaypointSelection();sketches(shot).forEach(points=>{if(Array.isArray(points)&&points.length>1&&points.every(coordsOk))sketchLayers.push(drawingLayer(shot,points))});routeLine=L.featureGroup([L.polyline(shot.route,{weight:20,opacity:0,bubblingMouseEvents:false}),L.polyline(shot.route,{color:'#2fb474',weight:4,opacity:.95,bubblingMouseEvents:false})]).addTo(map);routeLine.on('click',e=>offerWaypointInsertion(e.latlng));shot.route.forEach((p,i)=>{if(!coordsOk(p))return;const m=L.marker(p,{draggable:!selectingWaypoints,icon:pointIcon(i)}).addTo(map);m.bindTooltip('Waypoint '+(i+1));m.on('click',()=>{ensureWaypointSelection();if(selectingWaypoints){if(selectedWaypoints.has(i))selectedWaypoints.delete(i);else selectedWaypoints.add(i);renderMap()}else selectWaypoint(i)});m.on('dragend',()=>{shot.route[i]=[m.getLatLng().lat,m.getLatLng().lng];renderMap();scheduleSave()});markers.push(m)});if(coordsOk(shot.target)){targetMarker=L.marker(shot.target,{draggable:true,icon:L.divIcon({className:'',html:'<div class="camera-target">⌖</div>',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map);targetMarker.bindTooltip('Camera target');targetMarker.on('dragend',()=>{shot.target=[targetMarker.getLatLng().lat,targetMarker.getLatLng().lng];renderMap();scheduleSave()});if(shot.route.length)aimLine=L.polyline([shot.route[shot.route.length-1],shot.target],{color:'#df956d',weight:2,dashArray:'6,7',opacity:.85}).addTo(map)}renderCones(shot);
+function deleteCameraTarget(shot){
+ if(getShot()!==shot||!coordsOk(shot.target))return;
+ cones(shot).forEach((cone,index)=>{
+  if(cone.mode!=='target')return;
+  const origin=coneOrigin(shot,index);
+  if(origin)cone.bearing=headingBetween(origin,shot.target);
+  cone.mode='manual';
+ });
+ shot.target=null;
+ renderMap();scheduleSave();
+}
+function renderCameraTarget(shot){
+ if(!coordsOk(shot.target))return;
+ const marker=L.marker(shot.target,{
+  draggable:true,alt:'Camera target',
+  icon:L.divIcon({className:'camera-target-hit',html:'<div class="camera-target">⌖</div>',iconSize:[44,44],iconAnchor:[22,22],popupAnchor:[0,-13],tooltipAnchor:[0,-12]})
+ }).addTo(map);
+ targetMarker=marker;
+ marker.bindTooltip('Camera target');
+ const popup=document.createElement('div'),title=document.createElement('strong'),remove=document.createElement('button');
+ title.textContent='Camera target';
+ remove.type='button';remove.className='annotation-delete';remove.textContent='Delete target';
+ remove.onclick=()=>deleteCameraTarget(shot);
+ popup.append(title,remove);
+ trackMapObject(shot,marker,()=>deleteCameraTarget(shot));
+ marker.bindPopup(popup);
+ marker.on('popupopen',()=>marker.getElement()?.classList.add('is-selected'));
+ marker.on('popupclose',()=>marker.getElement()?.classList.remove('is-selected'));
+ marker.on('dragend',()=>{
+  if(getShot()!==shot)return;
+  const point=marker.getLatLng();
+  shot.target=[point.lat,point.lng];
+  renderMap();scheduleSave();
+ });
+ if(shot.route.length){
+  aimLine=L.polyline([shot.route[shot.route.length-1],shot.target],{
+   color:'#df956d',weight:2,dashArray:'6,7',opacity:.85,interactive:false
+  }).addTo(map);
+ }
+}
+function renderMap(){if(!map||!current)return;if(droneHeightRing){droneHeightRing.remove();droneHeightRing=null}if(routeLine)routeLine.remove();if(aimLine)aimLine.remove();sketchLayers.forEach(layer=>layer.remove());sketchLayers=[];markers.forEach(x=>x.remove());markers=[];if(targetMarker)targetMarker.remove();targetMarker=null;const shot=getShot();if(!shot)return;ensureWaypointSelection();sketches(shot).forEach(points=>{if(Array.isArray(points)&&points.length>1&&points.every(coordsOk))sketchLayers.push(drawingLayer(shot,points))});routeLine=L.featureGroup([L.polyline(shot.route,{weight:20,opacity:0,bubblingMouseEvents:false}),L.polyline(shot.route,{color:'#2fb474',weight:4,opacity:.95,bubblingMouseEvents:false})]).addTo(map);routeLine.on('click',e=>offerWaypointInsertion(e.latlng));shot.route.forEach((p,i)=>{if(!coordsOk(p))return;const m=L.marker(p,{draggable:!selectingWaypoints,icon:pointIcon(i)}).addTo(map);m.bindTooltip('Waypoint '+(i+1));m.on('click',()=>{ensureWaypointSelection();if(selectingWaypoints){if(selectedWaypoints.has(i))selectedWaypoints.delete(i);else selectedWaypoints.add(i);renderMap()}else selectWaypoint(i)});m.on('dragend',()=>{shot.route[i]=[m.getLatLng().lat,m.getLatLng().lng];renderMap();scheduleSave()});markers.push(m)});
+ renderCameraTarget(shot);renderCones(shot);
  const active=shot.route[activeWaypoint];
  if(radiusEnabled()&&coordsOk(active)){
   const raw=Number(shot.waypointCones?.[activeWaypoint]?.altitudeAGL??30);
