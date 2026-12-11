@@ -110,3 +110,14 @@ body.planner-studio{background:#0b1512}
  .planner-studio .studio-plan-options>summary::after{content:'⋯';font-size:18px}
  .planner-studio .studio-shot-picker #mobile-add-shot{font-size:10px;padding:5px}
 }
+
+/* Draggable map/camera split; the 24px handle remains easy to grab on iPad. */
+@media(min-width:851px){
+ .planner-studio .planner-workspace{grid-template-columns:minmax(0,var(--studio-map-size,38fr)) 24px minmax(0,var(--studio-camera-size,62fr))!important;gap:0!important}
+ .planner-studio .studio-camera-slot{order:2}
+}
+.studio-workspace-divider{order:1;position:relative;min-width:24px;min-height:70px;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:7px;outline-offset:-2px}
+.studio-workspace-divider::before{content:'';position:absolute;left:10px;top:calc(50% - 32px);width:4px;height:64px;border-radius:4px;background:#496354;transition:background .15s}
+.studio-workspace-divider:hover::before,.studio-workspace-divider:focus-visible::before,.studio-workspace-resizing .studio-workspace-divider::before{background:#a8cbb3}
+.studio-workspace-resizing,.studio-workspace-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
+@media(max-width:850px){.studio-workspace-divider{display:none}}
