@@ -352,6 +352,17 @@ function updateConeControls(){
  $('cone-mode-tip').textContent=c.mode==='target'?(follow?'Pointing toward the camera target from waypoint '+(activeWaypoint+1)+'.':'No target yet; using manual bearing.'):'Cone attached to waypoint '+(activeWaypoint+1)+'. Drag the orange direction handle to aim.';
  $('cone-reset-origin').disabled=activeWaypoint===shot.route.length-1;
 }
+const waypointColors=[
+ {fill:'#234777',edge:'#91c6ff'},
+ {fill:'#8f3047',edge:'#ff9cab'},
+ {fill:'#13625c',edge:'#8ee0cf'},
+ {fill:'#61418c',edge:'#d7b9ff'},
+ {fill:'#875022',edge:'#ffc190'},
+ {fill:'#3c632e',edge:'#b8e499'},
+ {fill:'#75295e',edge:'#f2a7db'},
+ {fill:'#64531c',edge:'#fbdf8c'}
+];
+function waypointColor(index){return waypointColors[index%waypointColors.length]}
 function renderCones(shot){
  coneLayers.forEach(layer=>layer.remove());coneLayers=[];
  if(coneHeadingMarker)coneHeadingMarker.remove();coneHeadingMarker=null;
@@ -365,10 +376,9 @@ function renderCones(shot){
   const coneShape=[origin,...edge,origin];
   // Single crisp outline; restrained translucent coverage, no heavy dark border.
   coneLayers.push(L.polygon(coneShape,{
-   color:selected?'#2aab58':'#4bbd75',
+   color:waypointColor(i).fill,
    weight:selected?1.5:1,
    opacity:selected?.95:.82,
-   fillColor:'#44bd70',
    fillOpacity:selected?.29:.18,
    interactive:false,
    lineCap:'round',
@@ -545,9 +555,10 @@ function offerWaypointInsertion(latlng){
 }
 function pointIcon(i){
  ensureWaypointSelection();
+ const {fill,edge}=waypointColor(i);
  return L.divIcon({
   className:'waypoint-hit',
-  html:'<div class="waypoint-number" data-color="'+(i%8)+'" data-selected="'+selectedWaypoints.has(i)+'" data-active="'+(i===activeWaypoint)+'">'+(i+1)+'</div>',
+  html:'<div class="waypoint-number" style="--waypoint-fill:'+fill+';--waypoint-edge:'+edge+'" data-selected="'+selectedWaypoints.has(i)+'" data-active="'+(i===activeWaypoint)+'">'+(i+1)+'</div>',
   iconSize:[44,44],iconAnchor:[22,22]
  });
 }

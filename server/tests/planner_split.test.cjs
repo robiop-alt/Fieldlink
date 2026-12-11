@@ -60,7 +60,7 @@ test('dragging target-following aim switches to manual and updates preview befor
  const marker={addTo(){return this},bindTooltip(){},on(n,fn){handlers[n]=fn;return this},getLatLng:()=>({lat:60,lng:11})};
  const shape={addTo(){return this},setLatLngs(){updated++}};
  const ctx=context(['renderCones'],{
-  coneLayers:[],coneHeadingMarker:null,cones:()=>[cone],coneOrigin:()=>[59,10],activeWaypoint:0,
+  coneLayers:[],coneHeadingMarker:null,waypointColor:()=>({fill:'#234777'}),cones:()=>[cone],coneOrigin:()=>[59,10],activeWaypoint:0,
   effectiveBearing:()=>45,destination:(o,b,r)=>[b,r],coordsOk:()=>true,selectingWaypoints:false,
   L:{polygon:()=>shape,marker:()=>marker,divIcon:x=>x},map:{distance:()=>150},
   document:{querySelector:()=>null,dispatchEvent:e=>events.push(e.type)},Event:class{constructor(type){this.type=type}},

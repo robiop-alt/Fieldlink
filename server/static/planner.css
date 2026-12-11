@@ -1890,13 +1890,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
  flex-shrink:0;background:var(--waypoint-fill,#234777);border-color:var(--waypoint-edge,#91c6ff);
  color:#fff;box-shadow:0 1px 3px #0009;
 }
-.offset-planner .waypoint-number[data-color="1"]{--waypoint-fill:#8f3047;--waypoint-edge:#ff9cab}
-.offset-planner .waypoint-number[data-color="2"]{--waypoint-fill:#13625c;--waypoint-edge:#8ee0cf}
-.offset-planner .waypoint-number[data-color="3"]{--waypoint-fill:#61418c;--waypoint-edge:#d7b9ff}
-.offset-planner .waypoint-number[data-color="4"]{--waypoint-fill:#875022;--waypoint-edge:#ffc190}
-.offset-planner .waypoint-number[data-color="5"]{--waypoint-fill:#3c632e;--waypoint-edge:#b8e499}
-.offset-planner .waypoint-number[data-color="6"]{--waypoint-fill:#75295e;--waypoint-edge:#f2a7db}
-.offset-planner .waypoint-number[data-color="7"]{--waypoint-fill:#64531c;--waypoint-edge:#fbdf8c}
 .offset-planner .waypoint-hit .waypoint-number[data-selected="true"]{
  outline:2px solid #fff;outline-offset:1px;
 }
