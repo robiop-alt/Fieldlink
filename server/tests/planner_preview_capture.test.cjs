@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../static/planner-preview-capture.js'),'utf8');
-function setup({supported=true,failEncoder=false,failStart=false}={}){
+function setup({supported=true,failEncoder=false,failStart=false,recordGuides}={}){
  const nodes=[],events=new Map(),timers=new Map();let timerId=0,render=null,recorder,restored=0,plays=0,stops=0,trackStops=0;
- const texts=[];
+ const texts=[],guideFrames=[];
  class Element{
   constructor(tag='div'){this.style={setProperty(){}};this.tag=tag;this.hidden=false;this.disabled=false;this.listeners={};this.children=[];this.attributes={};const set=new Set();this.classList={add:(...v)=>v.forEach(x=>set.add(x)),remove:(...v)=>v.forEach(x=>set.delete(x)),contains:x=>set.has(x)};nodes.push(this)}
   getBoundingClientRect(){return {width:1536,height:1000}}
@@ -31,10 +31,14 @@ function setup({supported=true,failEncoder=false,failStart=false}={}){
   enter:()=>()=>{restored++},resize(){},play(){plays++},stop(){stops++},status(text){texts.push(text)}};
  const document={hidden:false,createElement:tag=>tag==='canvas'?new Canvas():new Element(tag),getElementById:()=>view,querySelector:()=>panel,body:new Element(),addEventListener(k,fn){events.set(k,fn)}};
  const window={OFFSETPlannerPresentation:bridge,MediaRecorder:Recorder,addEventListener(){}};
+ if(recordGuides!==undefined)window.OFFSETPlannerFraming={
+  settings:()=>({format:'ff-17:9',record:recordGuides}),
+  draw:(_ctx,box,settings,includeGuides)=>guideFrames.push({box,settings,includeGuides})
+ };
  vm.runInNewContext(source,{window,document,HTMLCanvasElement:Canvas,MediaRecorder:Recorder,Blob,File,navigator:{},URL:{createObjectURL:()=> 'blob:video',revokeObjectURL(){}},
   setTimeout:fn=>{timers.set(++timerId,fn);return timerId},clearTimeout:id=>timers.delete(id),requestAnimationFrame:fn=>fn()});
  return {helpers:window.OFFSETPreviewRecording,nodes,panel,events,back:()=>nodes.find(n=>n.className==='secondary sim-clean-return'),
-  record:()=>nodes.find(n=>n.id==='sim-record'),clean:()=>nodes.find(n=>n.id==='sim-clean'),render:()=>render?.(),recorder:()=>recorder,texts,
+  record:()=>nodes.find(n=>n.id==='sim-record'),clean:()=>nodes.find(n=>n.id==='sim-clean'),render:()=>render?.(),recorder:()=>recorder,texts,guideFrames,
   counts:()=>({restored,plays,stops,trackStops}),flush:()=>new Promise(resolve=>setImmediate(resolve))};
 }
 test('MP4 is preferred and unsupported capture is disabled',()=>{
@@ -91,5 +95,18 @@ test('portrait, tablet and ultrawide screens show a complete 16:9 recording fram
  for(const [width,height] of [[390,844],[1536,1000],[3440,1440]]){
   const [w,h]=helpers.frameSize(width,height);
   assert.ok(w<=width&&h<=height);assert.equal(w/h,16/9);
+ }
+});
+
+
+test('recording keeps the sensor gate and only burns in guides when requested',async()=>{
+ for(const enabled of [false,true]){
+  const app=setup({recordGuides:enabled});
+  await app.record().click();
+  app.render();
+  assert.equal(app.guideFrames.length,1);
+  assert.equal(app.guideFrames[0].settings.format,'ff-17:9');
+  assert.equal(app.guideFrames[0].includeGuides,enabled);
+  app.events.get('offset:sim-stopped')();
  }
 });

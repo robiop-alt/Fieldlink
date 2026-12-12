@@ -263,7 +263,7 @@ async function saveNow(plan){if(!plan)return false;const epoch=++saveEpoch;state
 
 function syncLensControls(){
  const lens=String(getShot()?.lens||'').trim();
- const matched=lens.match(/^(18|24|35|50)(?:\s*mm)?$/i);
+ const matched=lens.match(/^(18|24|35|50|75)(?:\s*mm)?$/i);
  const value=matched?matched[1]+' mm':'';
  for(const id of ['preview-lens','sim-lens']){
   const field=$(id);if(field)field.value=value;
@@ -272,10 +272,10 @@ function syncLensControls(){
 function setShotLens(value){
  const shot=getShot();if(!shot)return;
  const next=String(value||'').trim();
- const matched=next.match(/^(18|24|35|50)(?:\s*mm)?$/i);
+ const matched=next.match(/^(18|24|35|50|75)(?:\s*mm)?$/i);
  shot.lens=matched?matched[1]+' mm':next;
  $('shot-lens').value=shot.lens;
- // Explicitly choosing a lens links every waypoint to the X9 full-frame FOV.
+ // Explicitly choosing a lens links every waypoint to the X9 capture format.
  // Manual custom FOV remains possible afterwards via the waypoint controls.
  if(matched){
   for(const cone of cones(shot))cone.lensAuto=true;
@@ -287,7 +287,12 @@ function setShotLens(value){
  scheduleSave();
  document.dispatchEvent(new Event('offset:shot-lens-changed'));
 }
-function lensFov(shot){const match=String(shot?.lens||'').match(/(?:^|\D)(18|24|35|50)(?:\D|$)/);return match?Math.round(2*Math.atan(35.95/(2*Number(match[1])))*180/Math.PI*10)/10:null}
+function lensFov(shot){return window.OFFSETPlannerFraming.lensFov(shot)}
+function captureFormatChanged(){
+ if(map&&getShot()?.route.length)renderCones(getShot());
+ updateConeControls();
+ document.dispatchEvent(new Event('offset:shot-lens-changed'));
+}
 function defaultCone(bearing=0){return {visible:true,mode:'manual',bearing,fov:50,range:30,lensAuto:true}}
 function cones(shot){
  if(!Array.isArray(shot.waypointCones))shot.waypointCones=[];
@@ -348,7 +353,7 @@ function updateConeControls(){
  $('cone-tilt').value=Number.isFinite(Number(c.tilt))?c.tilt:(Number.isFinite(Number(shot.simPitch))?shot.simPitch:-10);
  $('cone-visible').checked=c.visible;$('cone-mode').value=c.mode;
  $('cone-bearing').value=Math.round(effectiveBearing(shot));$('cone-bearing').disabled=follow;
- $('cone-lens-auto').checked=!!c.lensAuto;$('cone-fov').disabled=!!c.lensAuto&&!!lensFov(shot);$('cone-fov').value=c.fov;$('cone-range').value=c.range;$('cone-lens-status').textContent=c.lensAuto?(lensFov(shot)?'Full-frame X9 · horizontal FOV '+c.fov.toFixed(1)+'°':'Enter 18, 24, 35 or 50 mm in Lens to calculate FOV'):'Manual FOV (°)';
+ $('cone-lens-auto').checked=!!c.lensAuto;$('cone-fov').disabled=!!c.lensAuto&&!!lensFov(shot);$('cone-fov').value=c.fov;$('cone-range').value=c.range;$('cone-lens-status').textContent=c.lensAuto?(lensFov(shot)?'X9 '+window.OFFSETPlannerFraming.formatLabel(shot)+' · horizontal FOV '+c.fov.toFixed(1)+'°':'Enter a supported X9 focal length to calculate FOV'):'Manual FOV (°)';
  $('cone-mode-tip').textContent=c.mode==='target'?(follow?'Pointing toward the camera target from waypoint '+(activeWaypoint+1)+'.':'No target yet; using manual bearing.'):'Cone attached to waypoint '+(activeWaypoint+1)+'. Drag the orange direction handle to aim.';
  $('cone-reset-origin').disabled=activeWaypoint===shot.route.length-1;
 }
@@ -951,6 +956,6 @@ function moveTargetFromPreview(point){
 }
 window.OFFSETPlanner={getShot,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
  setActiveWaypoint:selectWaypoint,moveWaypoint:moveWaypointFromPreview,moveTarget:moveTargetFromPreview,
- getBearing:()=>{const shot=getShot();return shot?effectiveBearing(shot):0},save:scheduleSave,renderMap,render,coordsOk,lensFov,setShotLens,shotTime,setShotTime};
+ getBearing:()=>{const shot=getShot();return shot?effectiveBearing(shot):0},save:scheduleSave,renderMap,render,coordsOk,lensFov,setShotLens,captureFormatChanged,shotTime,setShotTime};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&saveTimer){clearTimeout(saveTimer);saveTimer=null;saveNow(current)}});start();
 })();

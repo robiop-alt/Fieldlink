@@ -588,10 +588,13 @@ function updateCameraFrustum(horizontalFov=lastCameraHorizontalFov){
  const aspect=width/height;
  const horizontal=Number.isFinite(horizontalFov)?horizontalFov:fov(core()?.getShot());
  lastCameraHorizontalFov=horizontal;
- const chosen=aspect>=1?horizontal*rad:2*Math.atan(Math.tan(horizontal*rad/2)/aspect);
+ const framing=window.OFFSETPlannerFraming;
+ const format=framing.settings(core()?.getShot()).format;
+ const chosen=framing.projectionFov(horizontal*rad,{width,height},format);
  viewer.camera.frustum=new C.PerspectiveFrustum({
-  fov:Math.min(Math.PI-.02,chosen),aspectRatio:aspect,near:.2,far:200000
+  fov:chosen,aspectRatio:aspect,near:.2,far:200000
  });
+ framing.render();
 }
 function installCameraNavigation(scene){
  const controller=scene.screenSpaceCameraController;
@@ -656,6 +659,7 @@ function frameOrbitOverview(){
  camera.lookAt(orbitBounds.center,new C.HeadingPitchRange(cameraDirection(core()?.getShot(),0)*rad,pitch,range));
  // Keep the framed pose and return to normal, terrain-aware navigation.
  camera.lookAtTransform(C.Matrix4.IDENTITY);
+ window.OFFSETPlannerFraming?.render();
 }
 function showCamera(){
  const s=core()?.getShot(),points=route(s);if(!viewer||!points.length)return;
@@ -1617,7 +1621,7 @@ window.OFFSETPlannerPresentation={
  plan:flightData,status,play,stop,isPlaying:()=>playing,
  telemetry(){
   const shot=core()?.getShot();
-  return {camera:'Inspire 3 X9',lens:shot?.lens||'',
+  return {camera:'Inspire 3 X9',lens:shot?.lens||'',format:window.OFFSETPlannerFraming.formatLabel(shot),
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
  },

@@ -41,7 +41,7 @@ function metadataLabel(info={}){
  const number=(value,suffix)=>Number.isFinite(value)?value.toFixed(1)+suffix:'—';
  const pan=Number.isFinite(info.pan)?(info.pan%360+360)%360:null;
  return 'Camera '+text(info.camera,'—')+' · Lens '+text(info.lens,'—')+
-  ' · Speed '+number(info.speed,' m/s')+' · Tilt '+number(info.tilt,'°')+' · Pan '+number(pan,'°');
+  (info.format?' · '+text(info.format,''):'')+' · Speed '+number(info.speed,' m/s')+' · Tilt '+number(info.tilt,'°')+' · Pan '+number(pan,'°');
 }
 function fitRecordingView(){
  if(!panel.classList.contains('sim-recording'))return;
@@ -91,7 +91,9 @@ function drawFrame(state){
  const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
  const width=source.width*scale,height=source.height*scale;
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.drawImage(source,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
+ const box={x:(canvas.width-width)/2,y:(canvas.height-height)/2,width,height};
+ ctx.drawImage(source,box.x,box.y,width,height);
+ if(state.framing)window.OFFSETPlannerFraming.draw(ctx,box,state.framing,state.framing.record,2);
  // Small camera metadata is burned into the video, independent of the UI HUD.
  const label=metadataLabel(bridge()?.telemetry?.());
  ctx.font='18px sans-serif';
@@ -136,7 +138,7 @@ async function record(){
  const api=bridge(),viewer=api?.viewer(),type=mimeType();
  if(session||!viewer||!type)return;
  const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
- const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',chunks:[],bytes:0,frames:0};
+ const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
   api.prepare();session=state;panel.classList.add('sim-recording');enterClean();
