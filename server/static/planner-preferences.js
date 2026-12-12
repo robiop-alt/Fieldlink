@@ -9,13 +9,19 @@
   'sim-building-style': {default: 'original', values: ['original', 'natural', 'contrast']},
   'sim-quality': {default: 'auto', values: ['auto', 'performance', 'quality']},
   'sim-hud-toggle': {default: true},
-  'sim-sun-toggle': {default: false}
+  'sim-sun-toggle': {default: false},
+  'sim-auto-dusk': {default: false}
  };
  let preferences = {};
  try {
   const saved = JSON.parse(localStorage.getItem(key) || '{}');
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) preferences = saved;
  } catch {}
+ const night = document.getElementById('sim-auto-dusk');
+ // Follow sunlight until the user explicitly chooses Auto night on or off.
+ function followSunlight(enabled) {
+  if (night && typeof preferences['sim-auto-dusk'] !== 'boolean') night.checked = enabled;
+ }
  for (const [id, setting] of Object.entries(settings)) {
   const node = document.getElementById(id);
   if (!node) continue;
@@ -32,7 +38,9 @@
     preferences = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
    } catch {}
    preferences[id] = next;
+   if (id === 'sim-sun-toggle') followSunlight(next);
    try { localStorage.setItem(key, JSON.stringify(preferences)); } catch {}
   });
  }
+ followSunlight(document.getElementById('sim-sun-toggle')?.checked ?? false);
 })();

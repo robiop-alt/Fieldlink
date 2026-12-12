@@ -5,7 +5,7 @@ const source=fs.readFileSync(path.join(__dirname,'../static/planner-preferences.
 const key='offset-planner-display-preferences-v1';
 function page(storage){
  const nodes={};
- for(const id of ['sim-3d-source','sim-imagery','sim-building-style','sim-quality','sim-hud-toggle','sim-sun-toggle'])nodes[id]={value:'',checked:false,addEventListener:(_,cb)=>nodes[id].change=cb};
+ for(const id of ['sim-3d-source','sim-imagery','sim-building-style','sim-quality','sim-hud-toggle','sim-sun-toggle','sim-auto-dusk'])nodes[id]={value:'',checked:false,addEventListener:(_,cb)=>nodes[id].change=cb};
  vm.runInNewContext(source,{document:{getElementById:id=>nodes[id]},localStorage:storage});
  return nodes;
 }
@@ -29,4 +29,20 @@ test('both pages load shared preferences before the 3D engine',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../static',name),'utf8');
   assert.ok(html.indexOf('/static/planner-preferences.js')>=0);assert.ok(html.indexOf('/static/planner-preferences.js')<html.indexOf('/static/planner-terrain3d.js'));
  }
+});
+test('Auto night follows sunlight by default and remembers explicit choices across reloads',()=>{
+ const storage=store(null);
+ const nodes=page(storage);
+ const sun=nodes['sim-sun-toggle'],night=nodes['sim-auto-dusk'];
+ assert.equal(night.checked,false);
+ sun.checked=true;sun.change();
+ assert.equal(night.checked,true);
+ assert.equal(page(storage)['sim-auto-dusk'].checked,true);
+ night.checked=false;night.change();
+ sun.checked=false;sun.change();
+ sun.checked=true;sun.change();
+ assert.equal(night.checked,false);
+ assert.equal(page(storage)['sim-auto-dusk'].checked,false);
+ night.checked=true;night.change();
+ assert.equal(page(storage)['sim-auto-dusk'].checked,true);
 });
