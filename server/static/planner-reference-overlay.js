@@ -38,7 +38,7 @@
   pointers.clear();
   done.hidden=!on;
   overlay.classList.toggle('adjusting',on);
-  if(on)adjust.closest('details').open=false;
+  if(on)document.querySelector('[aria-controls="tool-reference"][aria-expanded="true"]')?.click();
  }
  adjust.addEventListener('click',()=>edit(true));
  done.addEventListener('click',()=>edit(false));

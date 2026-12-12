@@ -73,12 +73,72 @@
   inputs[2].value=wp?.tilt??shot?.simPitch??-10;
   suggest();
  }
- for(const el of document.querySelectorAll('.sim-framing-menu')){
-  el.addEventListener('toggle',()=>{
-   if(!el.open)return;
-   for(const other of document.querySelectorAll('.sim-framing-menu'))if(other!==el)other.open=false;
+ const dock=$('preview-dock');
+ const tools=document.querySelectorAll('.preview-tool');
+ const previewPanel=dock.closest('.shot-preview-panel');
+ function showTool(selected){
+  for(const button of tools){
+   const active=button===selected;
+   button.setAttribute('aria-expanded',String(active));
+   $(button.getAttribute('aria-controls')).hidden=!active;
+  }
+  dock.hidden=!selected;
+  previewPanel.classList.toggle('tool-open',!!selected);
+  dock.scrollTop=0;
+  if(selected&&!previewPanel.classList.contains('sim-expanded')){
+   requestAnimationFrame(()=>{
+    const top=$('shot-preview-view').getBoundingClientRect().top;
+    const overflow=dock.getBoundingClientRect().bottom-window.innerHeight+10;
+    if(overflow>0&&top>10)window.scrollBy(0,Math.min(overflow,top-10));
+   });
+  }
+ }
+ for(const button of tools){
+  button.addEventListener('click',()=>{
+   if(previewPanel.classList.contains('sim-expanded-settings'))$('sim-landscape-settings').click();
+   showTool(button.getAttribute('aria-expanded')==='true'?null:button);
   });
  }
+ $('sim-landscape-settings').addEventListener('click',()=>showTool(null));
+ const lensSelect=$('sim-lens');
+ const choices=dock.querySelector('.lens-choices');
+ for(const option of lensSelect.options){
+  if(!option.value)continue;
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=option.textContent;
+  button.value=option.value;
+  button.addEventListener('click',()=>{
+   lensSelect.value=button.value;
+   lensSelect.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  choices.append(button);
+ }
+ function reflectLens(){
+  for(const button of choices.children)button.setAttribute('aria-pressed',String(button.value===lensSelect.value));
+ }
+ for(const event of ['offset:shot-rendered','offset:shot-lens-changed','offset:sim-ready'])document.addEventListener(event,reflectLens);
+ reflectLens();
+ // Preserve the active range's screen coordinates until the pointer is released.
+ let adjusting=null;
+ function releaseSlider(){
+  if(!adjusting)return;
+  adjusting.classList.remove('adjusting-range');
+  dock.style.removeProperty('clip-path');
+  adjusting=null;
+ }
+ dock.addEventListener('pointerdown',event=>{
+  const range=event.target;
+  if(!range.matches('input[type=range]')||range.disabled||adjusting)return;
+  adjusting=range.closest('label')||range;
+  adjusting.classList.add('adjusting-range');
+  const bounds=dock.getBoundingClientRect();
+  const row=adjusting.getBoundingClientRect();
+  const above=Math.max(0,row.top-bounds.top-4);
+  const below=Math.max(0,bounds.bottom-row.bottom-4);
+  dock.style.clipPath='inset('+above+'px 0 '+below+'px round 8px)';
+ });
+ for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,releaseSlider);
  menu.addEventListener('toggle',reset);
  camera.addEventListener('change',loadFormats);
  menu.addEventListener('input',suggest);
@@ -97,11 +157,11 @@
  const canvas=$('sun-guide'),windows=$('light-windows'),path=$('sun-path');
  const panel=canvas.closest('.shot-preview-panel');
  let dayKey='',points=[],current=null,last='';
- function update(date,p,angles,lighting){
+ function update(date,p,angles){
   current=null;last='';canvas.hidden=true;
-  windows.hidden=!(lighting||path.checked);
-  if(windows.hidden)return;
+  windows.hidden=false;
   if(!date||!Number.isFinite(+date)){
+   $('sim-sun-time').style.removeProperty('--sun-track');
    dayKey='';windows.textContent=p?'Set Shot date for sun times':'Add a waypoint for sun times';return;
   }
   const minute=Number($('sim-sun-time').value),start=+date-minute*60000;
@@ -110,6 +170,19 @@
    dayKey=key;
    points=Array.from({length:1441},(_,m)=>angles(new Date(start+m*60000),p[0],p[1]));
    const heights=points.map(s=>s.elevation*deg);
+   const stops=[];
+   let lastColor='';
+   for(let minute=0;minute<1440;minute++){
+    const h=heights[minute];
+    const color=h>=6?'#8d9e8e':h>=-4?'#ffbe59':h>=-6?'#65aaff':'#435374';
+    if(color===lastColor)continue;
+    const position=minute/1440*100+'%';
+    if(lastColor)stops.push(lastColor+' '+position);
+    stops.push(color+' '+position);
+    lastColor=color;
+   }
+   stops.push(lastColor+' 100%');
+   $('sim-sun-time').style.setProperty('--sun-track','linear-gradient(to right,'+stops.join(',')+')');
    windows.replaceChildren();
    for(const [label,lo,hi,color] of [['Golden hour',-4,6,'#ffca78'],['Blue hour',-6,-4,'#9dcaff']]){
     const row=document.createElement('div');row.style.color=color;

@@ -1995,22 +1995,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
  position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;
 }
 .shot-preview-view.terrain-enabled .cesium-viewer-bottom{z-index:3}
-/* Anchor menus to the preview toolbar even when their buttons wrap to the left. */
-.offset-planner .shot-simulator-main{position:relative}
-.offset-planner .sim-framing-menu{position:static}
-.offset-planner .sim-framing-menu>summary{
- display:flex;align-items:center;min-height:38px;padding:6px 8px;cursor:pointer;
- list-style:none;white-space:nowrap;font-size:11px;border:1px solid #4b6558;
- border-radius:6px;background:#222e2f;color:#d8e6dd;
-}
-.offset-planner .sim-framing-menu>summary::-webkit-details-marker{display:none}
-.offset-planner .sim-framing-menu[open]>summary{border-color:#81ad91}
-.offset-planner .sim-framing-options{
- position:absolute;z-index:20;right:0;bottom:calc(100% + 6px);
- box-sizing:border-box;max-width:100%;width:230px;padding:10px;
- border:1px solid #4b6558;border-radius:8px;background:#17291f;
- box-shadow:0 3px 16px #0008;
-}
 .offset-planner .sim-framing-options label{
  display:grid;grid-template-columns:1fr minmax(0,1.25fr);align-items:center;
  gap:6px;min-height:38px;font-size:11px;color:#e1eee5;white-space:normal;
@@ -2025,9 +2009,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 
 #sim-reference-overlay{
  position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;visibility:hidden;
-}
-.offset-planner .sim-reference-options{
- width:min(270px,calc(100vw - 32px));max-height:55vh;overflow:auto;overscroll-behavior:contain;
 }
 .offset-planner .sim-reference-options input:is([type=file],[type=range]){
  width:100%;min-width:0;margin:0;padding:0;min-height:30px;
@@ -2050,23 +2031,65 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 
 /* Preview tools follow the width of the resizable preview pane. */
 #shot-simulator-controls{container:preview-tools / inline-size}
-#shot-simulator-controls .sim-framing-menu>summary{
- display:flex;justify-content:center;gap:6px;min-width:41px;min-height:41px;
-}
-#shot-simulator-controls .sim-framing-menu[open]>summary{background:#274833;color:#c9fad3}
 .preview-tool-group{display:flex;gap:5px;margin-left:auto}
+#shot-simulator-controls .preview-tool,.lens-choices button{
+ display:flex;align-items:center;justify-content:center;gap:6px;min-width:41px;min-height:41px;
+ padding:6px 8px;font-size:11px;color:#d8e6dd;border:1px solid #4b6558;border-radius:6px;
+ background:#222e2f;cursor:pointer;
+}
+#shot-simulator-controls .preview-tool[aria-expanded=true],
+#preview-dock .lens-choices button[aria-pressed=true]{background:#254932;border-color:#88cc79;color:#dcffd7}
 @container preview-tools (max-width:670px){
- .sim-framing-menu>summary span{display:none}
+ .preview-tool span{display:none}
 }
-#shot-simulator-controls .sim-framing-options{
- width:min(328px,100%);max-height:min(55dvh,500px);overflow:auto;overscroll-behavior:contain;
+#preview-dock[hidden],#preview-dock [hidden]{display:none!important}
+.shot-preview-panel:not(.sim-clean) #shot-simulator-controls>#preview-dock:not([hidden]){
+ display:block!important;pointer-events:auto;min-width:0;box-sizing:border-box;
+ background:#13261f;border:1px solid #365345;border-radius:9px;padding:10px;
+ overflow:auto;overscroll-behavior:contain;max-height:min(340px,38dvh);
 }
-#shot-simulator-controls .sim-framing-options select{width:100%;max-width:100%;min-width:0}
-#shot-simulator-controls .light-options .sim-sun-controls{border:0;padding:0;gap:6px 12px}
-#shot-simulator-controls .light-options .sim-sun-controls>label{display:flex;min-height:32px}
-#shot-simulator-controls .light-options .sim-sun-time{flex-basis:100%}
-#shot-simulator-controls .light-options .sim-sun-status,
-#shot-simulator-controls .light-options .sim-sun-date{display:block;white-space:normal}
+#preview-dock .sim-framing-options{width:100%;box-sizing:border-box}
+#preview-dock :is(.camera-options,#tool-monitor){
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:4px 12px;
+}
+#preview-dock .lens-choices{display:flex;gap:4px;grid-column:1/-1;grid-row:1;flex-wrap:wrap}
+#preview-dock .lens-choices button{flex:1;padding:4px;white-space:nowrap;min-height:36px}
+#preview-dock select{width:100%;max-width:100%;min-width:0}
+#preview-dock .light-options .sim-sun-controls{border:0;padding:0;gap:6px 12px}
+#preview-dock .light-options .sim-sun-controls>label{display:flex;min-height:32px}
+#preview-dock .light-options .sim-sun-time{flex:1 1 100%;display:grid;grid-template-columns:auto 1fr;gap:0 8px}
+#preview-dock #sim-sun-time{grid-column:1/-1;width:100%;appearance:none;background:transparent;border:0;touch-action:none}
+#preview-dock #sim-sun-time::-webkit-slider-runnable-track{height:6px;border-radius:5px;background:var(--sun-track,#e7ad66)}
+#preview-dock #sim-sun-time::-webkit-slider-thumb{
+ appearance:none;width:20px;height:20px;margin-top:-7px;background:#ffce8d;
+ border:2px solid white;border-radius:50%;box-shadow:0 0 3px #000;
+}
+#preview-dock #sim-sun-time::-moz-range-track{height:6px;border-radius:5px;background:var(--sun-track,#e7ad66)}
+#preview-dock .light-options .sim-sun-status,
+#preview-dock .light-options .sim-sun-date{display:block;white-space:normal}
+#tool-reference>details{border-top:1px solid #365345;margin:0}
+#tool-reference>details>summary{font-size:12px;color:#dcf1df;padding:11px 0;cursor:pointer}
+#preview-dock input[type=range]{touch-action:none}
+@media(min-width:720px){
+ .shot-preview-panel.sim-expanded.tool-open:not(.sim-clean){
+  --tool-width:clamp(280px,28vw,360px);
+ }
+ .offset-planner .shot-preview-panel.sim-expanded.tool-open:not(.sim-clean) #shot-preview-view{
+  width:calc(100% - var(--tool-width))!important;right:auto!important;
+ }
+ .shot-preview-panel.sim-expanded.tool-open:not(.sim-clean) #shot-simulator-controls>#preview-dock:not([hidden]){
+  position:absolute;right:max(6px,env(safe-area-inset-right));bottom:calc(100% - 24px);
+  width:calc(var(--tool-width) - 12px);max-height:calc(var(--sim-viewport-height,100dvh) - var(--sim-controls-height,150px) - var(--sim-heading-height,48px));
+ }
+}
+@media(max-width:719px){
+ .offset-planner .shot-preview-panel.sim-expanded.tool-open:not(.sim-clean) #shot-preview-view:not(.sim-split){
+  height:calc(100% - var(--sim-controls-height,150px) + 32px)!important;
+ }
+ .shot-preview-panel.sim-expanded:not(.sim-clean) #shot-simulator-controls>#preview-dock:not([hidden]){max-height:28dvh}
+ .shot-preview-panel.sim-expanded #preview-dock{margin-top:5px}
+ .shot-preview-panel.sim-expanded.tool-open #shot-preview-view:not(.sim-split) .cesium-viewer-bottom{bottom:0}
+}
 #ref-done{position:absolute;z-index:9;top:10px;left:10px;background:#193526;color:white}
 #ref-done[hidden],#ref-delay-row[hidden],#sim-ref-transport[hidden]{display:none!important}
 #sim-reference-overlay.adjusting{touch-action:none;pointer-events:auto;cursor:move;z-index:4}

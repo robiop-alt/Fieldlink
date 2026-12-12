@@ -35,3 +35,17 @@ test('both previews defer Match Camera after framing and before terrain',()=>{
   for(const id of ['camera-match','sun-guide','sun-path','light-windows','match-camera','match-format'])assert.ok(html.includes('id="'+id+'"'));
  }
 });
+
+test('both preview toolbars target distinct inline panels below the timeline',()=>{
+ for(const page of ['planner.html','planner-studio.html']){
+  const html=read(page);
+  const timeline=html.indexOf('id="sim-timeline"');
+  const dock=html.indexOf('id="preview-dock"');
+  assert.ok(timeline>0&&dock>timeline);
+  for(const tool of ['camera','monitor','light','reference']){
+   const button=html.indexOf('aria-controls="tool-'+tool+'"');
+   assert.ok(button>0&&button<timeline);
+   assert.ok(html.indexOf('id="tool-'+tool+'"')>dock);
+  }
+ }
+});
