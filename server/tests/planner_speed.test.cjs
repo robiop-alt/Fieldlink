@@ -73,3 +73,33 @@ test('invalid saved speeds fall back to the default', () => {
   context.syncShotSpeed();
   assert.equal(nodes['sim-speed'].value, '3');
 });
+
+test('Orbit Play and scrub move the drone without moving the overview camera', () => {
+  const markers = [], callbacks = [], cameras = [];
+  const ctx = vm.createContext({
+    viewer: {}, playing: false, enabled: true, overview: true, playElapsed: 0,
+    flightData: () => ({ shot: {}, points: [[0, 0], [0, 1]], legs: [100], total: 100 }),
+    $: () => ({ value: '5' }), status() {}, clearTimeout() {}, stillQualityTimer: null,
+    applyQuality() {}, updatePlayButton() {}, adaptiveQuality() {}, syncTimeline() {},
+    motionDistance: distance => distance, flightSmoothing: () => 0,
+    prepareFlight: () => ({ lats:[0,0], lons:[0,1], heights:[30,30], groundHeights:[0,0],
+      fovs:[50,50], headings:[90,90], tilts:[0,0] }),
+    smoothSegment: (values, legs, index, t) => values[0]+(values[1]-values[0])*t,
+    cameraAt: point => cameras.push(point), updateFlightMarker: point => markers.push(point),
+    lensLabel() {}, fpsLabel() {}, setHud() {}, queueStillQuality() {}, clock() {},
+    requestAnimationFrame: callback => callbacks.push(callback)
+  });
+  vm.runInContext(['play','scrubFlight','drawFlight'].map(extract).join('\n'),ctx);
+  ctx.play();
+  callbacks.shift()(1000);
+  callbacks.shift()(1100);
+  assert.equal(markers.at(-1)[1], .005);
+  ctx.playing=false;
+  ctx.scrubFlight(750);
+  assert.equal(markers.at(-1)[1], .75);
+  assert.equal(ctx.overview,true);
+  assert.equal(cameras.length,0);
+  ctx.overview=false;
+  ctx.scrubFlight(500);
+  assert.equal(cameras.at(-1)[1], .5);
+});

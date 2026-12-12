@@ -998,7 +998,7 @@ function drawFlight(distance,plan=flightData()){
   ?bearing(here,s.target):smoothSegment(headings,legs,index,t,smooth);
  const horizontalFov=Math.max(5,Math.min(150,smoothSegment(fovs,legs,index,t,smooth)));
  const tilt=smoothSegment(tilts,legs,index,t,smooth);
- cameraAt(here,ground+h,heading,tilt,horizontalFov);
+ if(!overview)cameraAt(here,ground+h,heading,tilt,horizontalFov);
  updateFlightMarker([here[0],here[1],ground+h],h,ground,heading,horizontalFov);
  setHud({waypoint:'WP '+(index+1)+' → '+(index+2),lens:lensLabel(s),fps:fpsLabel(s),
   height:h,heading,tilt,fov:horizontalFov});
@@ -1019,7 +1019,6 @@ function play(){
  const plan=flightData();
  if(plan.points.length<2||plan.total<=0){status('Add two different waypoints to play a camera flight.');return}
  if(playElapsed>=plan.total)playElapsed=0;
- if(overview){overview=false;$('sim-view').value='camera';window.OFFSETPlannerReference?.refresh()}
  activeFlightPlan=plan;
  playing=true;lastTime=0;frameInterval=16;clearTimeout(stillQualityTimer);cameraMoving=true;applyQuality();updatePlayButton();
  function frame(now){
@@ -1046,7 +1045,6 @@ function play(){
 function scrubFlight(value){
  const plan=flightData();
  if(!viewer||plan.total<=0)return;
- if(overview){overview=false;$('sim-view').value='camera';window.OFFSETPlannerReference?.refresh()}
  if(!playing){if(!cameraMoving){cameraMoving=true;applyQuality()}queueStillQuality()}
  playElapsed=plan.total*Math.max(0,Math.min(1000,Number(value)||0))/1000;
  lastTime=0;
