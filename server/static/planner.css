@@ -1400,10 +1400,10 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
  min-width:16px;width:16px;min-height:16px;height:16px;margin:0;
  accent-color:#ffb761;
 }
-.offset-planner .sim-sun-controls>.sim-night-switch{
+.offset-planner .sim-sun-controls>.sim-auto-dusk-switch{
  flex:0 0 auto;min-height:32px;white-space:nowrap;color:#d7e4fb;cursor:pointer;
 }
-.offset-planner .sim-sun-controls :is(#sim-night-preview,#sim-auto-dusk){accent-color:#9ebcff}
+.offset-planner .sim-sun-controls #sim-auto-dusk{accent-color:#9ebcff}
 .offset-planner .sim-sun-controls input[type=datetime-local],
 .offset-planner .sim-sun-controls select{
  width:auto;min-width:0;max-width:185px;height:30px;min-height:30px;

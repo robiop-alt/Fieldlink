@@ -456,19 +456,38 @@ function clearSplitMap(){
  $('shot-preview-view').classList.remove('sim-split');
  if(main)requestAnimationFrame(()=>main.invalidateSize({pan:false}));
 }
-// Solar geometry using the standard solar orbital approximation (UTC input).
-// This computes approximate geographic solar direction, not surveyed shadows.
+// Geometric solar position using the NOAA solar calculator equations (UTC input).
 function solarAngles(date,latitude,longitude){
- const d=date.getTime()/86400000+2440587.5-2451545;
- const m=rad*(357.5291+.98560028*d);
- const c=rad*(1.9148*Math.sin(m)+.02*Math.sin(2*m)+.0003*Math.sin(3*m));
- const lambda=m+c+rad*102.9372+Math.PI,epsilon=rad*23.4397;
- const decl=Math.asin(Math.sin(lambda)*Math.sin(epsilon));
- const asc=Math.atan2(Math.sin(lambda)*Math.cos(epsilon),Math.cos(lambda));
- const phi=latitude*rad,h=rad*(280.16+360.9856235*d+longitude)-asc;
- const elevation=Math.asin(Math.sin(phi)*Math.sin(decl)+Math.cos(phi)*Math.cos(decl)*Math.cos(h));
- const azimuth=(Math.atan2(Math.sin(h),Math.cos(h)*Math.sin(phi)-Math.tan(decl)*Math.cos(phi))+Math.PI)%(2*Math.PI);
- return {azimuth:(azimuth+2*Math.PI)%(2*Math.PI),elevation};
+ const day=date.getTime()/86400000;
+ const centuries=(day+2440587.5-2451545)/36525;
+ const meanLongitude=(280.46646+centuries*(36000.76983+.0003032*centuries))*rad;
+ const anomaly=(357.52911+centuries*(35999.05029-.0001537*centuries))*rad;
+ const eccentricity=.016708634-centuries*(.000042037+.0000001267*centuries);
+ const center=Math.sin(anomaly)*(1.914602-centuries*(.004817+.000014*centuries))+
+  Math.sin(2*anomaly)*(.019993-.000101*centuries)+.000289*Math.sin(3*anomaly);
+ const node=(125.04-1934.136*centuries)*rad;
+ const apparentLongitude=meanLongitude+(center-.00569-.00478*Math.sin(node))*rad;
+ const obliquitySeconds=21.448-centuries*(46.815+centuries*(.00059-.001813*centuries));
+ const tilt=(23+26/60+obliquitySeconds/3600+.00256*Math.cos(node))*rad;
+ const declination=Math.asin(Math.sin(tilt)*Math.sin(apparentLongitude));
+ const tiltFactor=Math.tan(tilt/2)**2;
+ const equationOfTime=tiltFactor*Math.sin(2*meanLongitude)-2*eccentricity*Math.sin(anomaly)+
+  4*eccentricity*tiltFactor*Math.sin(anomaly)*Math.cos(2*meanLongitude)-
+  .5*tiltFactor**2*Math.sin(4*meanLongitude)-1.25*eccentricity**2*Math.sin(2*anomaly);
+ const phi=latitude*rad,hourAngle=((day-Math.floor(day))*360+longitude-180)*rad+equationOfTime;
+ const sineElevation=Math.sin(phi)*Math.sin(declination)+Math.cos(phi)*Math.cos(declination)*Math.cos(hourAngle);
+ const elevation=Math.asin(Math.max(-1,Math.min(1,sineElevation)));
+ const azimuth=Math.atan2(Math.sin(hourAngle),Math.cos(hourAngle)*Math.sin(phi)-Math.tan(declination)*Math.cos(phi))+Math.PI;
+ return {azimuth:azimuth%(2*Math.PI),elevation};
+}
+// USNO thresholds for a level, unobstructed horizon, in degrees.
+const sunsetElevation=-50/60,nightElevation=-18;
+function solarPhase(elevation){
+ if(elevation>sunsetElevation)return 'daylight';
+ if(elevation>-6)return 'civil twilight';
+ if(elevation>-12)return 'nautical twilight';
+ if(elevation>nightElevation)return 'astronomical twilight';
+ return 'night';
 }
 function shotSunDate(){
  const shot=core()?.getShot();
@@ -511,13 +530,14 @@ function applySun(forceAppearance=false){
  defaultSunControls();
  if(!viewer||viewer.isDestroyed()||!window.Cesium)return;
  const C=window.Cesium,active=$('sim-sun-toggle').checked;
- const manualNight=$('sim-night-preview').checked,autoDusk=$('sim-auto-dusk').checked;
+ const autoDusk=$('sim-auto-dusk').checked;
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
- const date=(active||autoDusk)&&p&&!manualNight?shotSunDate():null;
+ const date=(active||autoDusk)&&p?shotSunDate():null;
  const solar=date&&Number.isFinite(date.getTime())?solarAngles(date,p[0],p[1]):null;
- // Fade from sunset to nautical twilight. Use the shot's location and time.
- const progress=autoDusk&&solar?Math.min(1,Math.max(0,-solar.elevation*deg/12)):0;
- const amount=manualNight?1:progress*progress*(3-2*progress);
+ const elevation=solar?.elevation*deg;
+ const daylight=elevation>sunsetElevation;
+ const progress=autoDusk&&solar?Math.min(1,Math.max(0,(sunsetElevation-elevation)/(sunsetElevation-nightElevation))):0;
+ const amount=progress*progress*(3-2*progress);
  if(amount!==duskAmount||forceAppearance===true){
   duskAmount=amount;
   applyPreviewAppearance();
@@ -527,23 +547,21 @@ function applySun(forceAppearance=false){
  if(active&&solar){
   const az=solar.azimuth,elev=solar.elevation;
   const h=Math.round(elev*deg),bearing=Math.round(az*deg);
-  description='Sun '+h+'° high · '+bearing+'° bearing'+(h<=0?' · below horizon':' · preview shadows');
+  description='Sun '+h+'° high · '+bearing+'° bearing'+(daylight?' · preview shadows':' · below horizon');
   const enu=C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(p[1],p[0]));
   const sunLocal=new C.Cartesian3(Math.sin(az)*Math.cos(elev),
    Math.cos(az)*Math.cos(elev),Math.sin(elev));
   const fromSun=C.Matrix4.multiplyByPointAsVector(enu,sunLocal,new C.Cartesian3());
   const direction=C.Cartesian3.negate(C.Cartesian3.normalize(fromSun,fromSun),new C.Cartesian3());
-  light=new C.DirectionalLight({direction,intensity:h>0?1.3:.65});
-  shadows=h>0&&$('sim-quality').value!=='performance';
+  light=new C.DirectionalLight({direction,intensity:daylight?1.3:.65});
+  shadows=daylight&&$('sim-quality').value!=='performance';
  }else if(active&&p){
   description='Set Shot date to preview sunlight';
  }
- if(manualNight)description='Night preview · blue hour';
- else if(autoDusk){
+ if(autoDusk){
   if(!p)description='Add a waypoint for Auto dusk';
   else if(!solar)description='Set Shot date to preview Auto dusk';
-  else if(amount>0)description=amount===1?'Auto dusk · night':'Auto dusk · fading to night';
-  else if(!active)description='Auto dusk · daylight';
+  else if(!daylight||!active)description='Auto dusk · '+solarPhase(elevation);
  }
  const nightLight=sunSnapshot?.nightLight;
  if(amount===1)light=nightLight;
@@ -1494,7 +1512,6 @@ $('sim-layout').addEventListener('change',()=>{
  applySplitLayout();
 });
 $('sim-sun-toggle').addEventListener('change',applySun);
-$('sim-night-preview').addEventListener('change',applySun);
 $('sim-auto-dusk').addEventListener('change',applySun);
 $('sim-sun-time').addEventListener('input',()=>{
  const minutes=Number($('sim-sun-time').value);
