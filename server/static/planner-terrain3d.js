@@ -1334,7 +1334,7 @@ function setExpanded(on){
  $('sim-landscape-settings').textContent='Settings';
  $('sim-landscape-settings').setAttribute('aria-expanded','false');
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  syncExpandedViewport();syncExpandedChrome();if(enabled&&viewer){viewer.resize();applySplitLayout();if(!playing&&!overview)showCamera()}
+  syncExpandedViewport();syncExpandedChrome();if(enabled&&viewer){viewer.resize();applySplitLayout();if(!playing&&!overview)restorePreviewFrame()}
  }));
 }
 $('sim-landscape-settings').addEventListener('click',()=>{
@@ -1641,13 +1641,13 @@ window.OFFSETPlannerPresentation={
   $('sim-layout').value='camera';overview=false;$('sim-view').value='camera';
   current.entities.show=false;current.scene.screenSpaceCameraController.enableInputs=false;
   setExpanded(true);applySplitLayout();
-  if(!playing)showCamera();
+  if(!playing)restorePreviewFrame();
   return ()=>{
    if(current.isDestroyed())return;
    current.entities.show=entities;current.scene.screenSpaceCameraController.enableInputs=inputs;
    if(!expanded)setExpanded(false);
    $('sim-layout').value=layout;overview=priorOverview;$('sim-view').value=overview?'overview':'camera';
-   applySplitLayout();current.resize();if(!playing)showCamera();
+   applySplitLayout();current.resize();if(!playing)restorePreviewFrame();
   };
  }
 };

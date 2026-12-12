@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../static/planner-preview-capture.js'),'utf8');
 function setup({supported=true,failEncoder=false,failStart=false,recordGuides,recordReference}={}){
- const nodes=[],events=new Map(),timers=new Map();let timerId=0,render=null,recorder,restored=0,plays=0,stops=0,trackStops=0;
+ const nodes=[],events=new Map(),windowEvents=new Map(),timers=new Map();let timerId=0,render=null,recorder,restored=0,plays=0,stops=0,trackStops=0,playing=false;
  const texts=[],guideFrames=[],referenceEvents=[];
  class Element{
   constructor(tag='div'){this.style={setProperty(){}};this.tag=tag;this.hidden=false;this.disabled=false;this.listeners={};this.children=[];this.attributes={};const set=new Set();this.classList={add:(...v)=>v.forEach(x=>set.add(x)),remove:(...v)=>v.forEach(x=>set.delete(x)),contains:x=>set.has(x)};nodes.push(this)}
@@ -13,8 +13,11 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
   setAttribute(k,v){this.attributes[k]=v} addEventListener(k,fn){this.listeners[k]=fn}
   click(){return this.listeners.click?.()} showModal(){this.open=true} close(){this.open=false;this.listeners.close?.()} pause(){}
   querySelector(){return actions} querySelectorAll(){return []}
+  contains(node){return this.children.includes(node)}
  }
- const actions=new Element(),panel=new Element(),view=new Element();
+ const actions=new Element(),panel=new Element(),view=new Element(),controls=new Element(),seek=new Element();
+ const elements={'shot-preview-view':view,'shot-simulator-controls':controls,'sim-seek':seek};
+ controls.append(seek);
  const ctx={fillRect(){},drawImage(){},fillText(text){texts.push(text)},measureText(text){return {width:text.length*7}}};
  class Canvas extends Element{
   constructor(){super('canvas');this.width=1536;this.height=1000}
@@ -27,10 +30,10 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
   stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['video'],{type:this.mimeType})});this.onstop?.()}
  }
  const viewer={scene:{canvas:new Canvas(),postRender:{addEventListener(fn){render=fn;return ()=>{render=null}}}},bottomContainer:{innerText:'Google Maps · Google · Airbus',querySelectorAll(){return []}}};
- const bridge={telemetry:()=>({camera:'DJI Inspire 3',lens:'35 mm',speed:3,tilt:-4.5,pan:265}),viewer:()=>viewer,plan:()=>({points:[[1,2],[2,3]],total:20,shot:{title:'Grønne Fingre'}}),prepare(){},isPlaying:()=>false,
-  enter:()=>()=>{restored++},resize(){},play(){plays++},stop(){stops++},status(text){texts.push(text)}};
- const document={hidden:false,createElement:tag=>tag==='canvas'?new Canvas():new Element(tag),getElementById:()=>view,querySelector:()=>panel,body:new Element(),addEventListener(k,fn){events.set(k,fn)}};
- const window={OFFSETPlannerPresentation:bridge,MediaRecorder:Recorder,addEventListener(){}};
+ const bridge={telemetry:()=>({camera:'DJI Inspire 3',lens:'35 mm',speed:3,tilt:-4.5,pan:265}),viewer:()=>viewer,plan:()=>({points:[[1,2],[2,3]],total:20,shot:{title:'Grønne Fingre'}}),prepare(){},isPlaying:()=>playing,
+  enter:()=>()=>{restored++},resize(){},play(){playing=true;plays++},stop(){playing=false;stops++;seek.value='100'},status(text){texts.push(text)}};
+ const document={hidden:false,createElement:tag=>tag==='canvas'?new Canvas():new Element(tag),getElementById:id=>elements[id],querySelector:()=>panel,body:new Element(),addEventListener(k,fn){events.set(k,fn)}};
+ const window={OFFSETPlannerPresentation:bridge,MediaRecorder:Recorder,addEventListener(name,fn){windowEvents.set(name,fn)}};
  if(recordGuides!==undefined)window.OFFSETPlannerFraming={
   settings:()=>({format:'ff-17:9',record:recordGuides}),
   draw:(_ctx,box,settings,includeGuides)=>{guideFrames.push({box,settings,includeGuides});referenceEvents.push('guides')}
@@ -42,7 +45,8 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
  };
  vm.runInNewContext(source,{window,document,HTMLCanvasElement:Canvas,MediaRecorder:Recorder,Blob,File,navigator:{},URL:{createObjectURL:()=> 'blob:video',revokeObjectURL(){}},
   setTimeout:fn=>{timers.set(++timerId,fn);return timerId},clearTimeout:id=>timers.delete(id),requestAnimationFrame:fn=>fn()});
- return {helpers:window.OFFSETPreviewRecording,nodes,panel,events,back:()=>nodes.find(n=>n.className==='secondary sim-clean-return'),
+ return {helpers:window.OFFSETPreviewRecording,nodes,panel,events,windowEvents,view,controls,seek,
+  runTimers:()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn()}},back:()=>nodes.find(n=>n.className==='secondary sim-clean-return'),
   record:()=>nodes.find(n=>n.id==='sim-record'),clean:()=>nodes.find(n=>n.id==='sim-clean'),render:()=>render?.(),recorder:()=>recorder,texts,guideFrames,referenceEvents,
   counts:()=>({restored,plays,stops,trackStops}),flush:()=>new Promise(resolve=>setImmediate(resolve))};
 }
@@ -125,4 +129,43 @@ test('recording composites an opted-in reference below guides and stops its play
   app.events.get('offset:sim-stopped')();
   assert.deepEqual(app.referenceEvents,include?['reference','guides','play','stop']:['guides']);
  }
+});
+
+
+test('tapping Clean view reveals the bar and dragging keeps it visible while pausing at the scrub position',()=>{
+ const app=setup();
+ app.clean().click();
+ assert.equal(app.panel.classList.contains('sim-clean-reveal'),false);
+ app.view.listeners.pointerup();
+ assert.equal(app.panel.classList.contains('sim-clean-reveal'),true);
+ app.seek.listeners.pointerdown({pointerId:4,button:0});
+ assert.equal(app.counts().stops,1);
+ app.runTimers();
+ assert.equal(app.panel.classList.contains('sim-clean-reveal'),true);
+ app.windowEvents.get('pointerup')({pointerId:4});
+ app.runTimers();
+ assert.equal(app.panel.classList.contains('sim-clean-reveal'),false);
+ app.view.listeners.pointerup();
+ app.back().click();
+ assert.equal(app.panel.classList.contains('sim-clean-reveal'),false);
+});
+
+test('keyboard scrub pauses playback and record mode keeps the stop control without enabling scrubbing',async()=>{
+ const viewer=setup();
+ viewer.clean().click();
+ viewer.view.listeners.pointerup();
+ viewer.seek.value='402';
+ viewer.controls.listeners.input({target:viewer.seek});
+ assert.equal(viewer.counts().stops,1);
+ assert.equal(viewer.seek.value,'402');
+
+ const recording=setup();
+ await recording.record().click();
+ recording.render();
+ recording.view.listeners.pointerup();
+ assert.equal(recording.back().textContent,'Stop recording');
+ recording.seek.listeners.pointerdown({pointerId:2,button:0});
+ assert.equal(recording.counts().stops,0);
+ const css=fs.readFileSync(require('node:path').join(__dirname,'../static/planner-preview-capture.css'),'utf8');
+ assert.match(css,/sim-clean-reveal:not\(\.sim-recording\)>#shot-simulator-controls/);
 });

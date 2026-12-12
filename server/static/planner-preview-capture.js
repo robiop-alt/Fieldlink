@@ -1,8 +1,8 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id),bridge=()=>window.OFFSETPlannerPresentation;
 const panel=document.querySelector('.shot-preview-panel');
-const view=$('shot-preview-view');
-let clean=false,restore=null,session=null,revealTimer=0,lastURL=null;
+const view=$('shot-preview-view'),controls=$('shot-simulator-controls'),seek=$('sim-seek');
+let clean=false,restore=null,session=null,revealTimer=0,lastURL=null,scrubPointer=null;
 const cleanButton=document.createElement('button');
 cleanButton.type='button';cleanButton.className='secondary';cleanButton.textContent='Clean view';
 cleanButton.id='sim-clean';cleanButton.setAttribute('aria-pressed','false');
@@ -11,7 +11,7 @@ recordButton.type='button';recordButton.className='secondary';recordButton.textC
 panel.querySelector('.preview-actions').prepend(cleanButton,recordButton);
 const back=document.createElement('button');
 back.type='button';back.className='secondary sim-clean-return';back.textContent='Show controls';
-back.setAttribute('aria-label','Show preview controls. Tap the image or press Escape to return.');
+back.setAttribute('aria-label','Return to the planner');
 back.hidden=true;panel.append(back);
 const result=document.createElement('dialog');result.className='sim-recording-result';
 const title=document.createElement('h2');title.textContent='Shot recording';
@@ -68,17 +68,22 @@ function enterClean(){
  restore=bridge()?.enter();if(!restore)return;
  clean=true;panel.classList.add('sim-clean');cleanButton.setAttribute('aria-pressed','true');
  back.hidden=false;back.textContent=session?'Stop recording':'Show controls';
+ back.setAttribute('aria-label',session?'Stop recording':'Return to the planner');
  fitRecordingView();bridge().resize();
 }
 function leaveClean(){
  if(!clean){panel.classList.remove('sim-recording');return}
- clearTimeout(revealTimer);clean=false;panel.classList.remove('sim-clean','sim-clean-reveal','sim-recording');back.hidden=true;
+ clearTimeout(revealTimer);scrubPointer=null;clean=false;panel.classList.remove('sim-clean','sim-clean-reveal','sim-recording');back.hidden=true;
  cleanButton.setAttribute('aria-pressed','false');restore?.();restore=null;
 }
 function reveal(){
  if(!clean)return;
  panel.classList.add('sim-clean-reveal');clearTimeout(revealTimer);
- revealTimer=setTimeout(()=>panel.classList.remove('sim-clean-reveal'),3000);
+ if(scrubPointer===null)revealTimer=setTimeout(()=>{
+  if(!controls.contains(document.activeElement)||!document.activeElement.matches(':focus-visible')){
+   panel.classList.remove('sim-clean-reveal');
+  }
+ },3000);
 }
 function credits(viewer){
  const container=viewer.bottomContainer;
@@ -183,6 +188,31 @@ cleanButton.addEventListener('click',()=>{
 back.addEventListener('click',()=>{if(session)finish();else leaveClean()});
 back.addEventListener('focus',reveal);
 view.addEventListener('pointerup',reveal);
+seek.addEventListener('pointerdown',event=>{
+ if(!clean||session||event.button!==0||seek.disabled)return;
+ scrubPointer=event.pointerId;
+ if(bridge()?.isPlaying())bridge().stop(false);
+ reveal();
+});
+function finishScrub(event){
+ if(scrubPointer===null||event.pointerId!==scrubPointer)return;
+ scrubPointer=null;reveal();
+}
+window.addEventListener('pointerup',finishScrub,true);
+window.addEventListener('pointercancel',finishScrub,true);
+controls.addEventListener('input',event=>{
+ if(!clean||session||event.target!==seek)return;
+ if(bridge()?.isPlaying()){
+  const requested=seek.value;
+  bridge().stop(false);
+  seek.value=requested;
+ }
+ reveal();
+},true);
+controls.addEventListener('click',reveal);
+controls.addEventListener('focusin',reveal);
+controls.addEventListener('focusout',reveal);
+
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&clean){event.preventDefault();event.stopImmediatePropagation();if(session)finish();else leaveClean()}},true);
 document.addEventListener('offset:sim-stopped',()=>{if(session?.started)finish()});
 document.addEventListener('offset:sim-destroying',()=>{if(session){session.note='Preview closed. The video contains a partial shot.';finish()}leaveClean()});
