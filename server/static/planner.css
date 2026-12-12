@@ -228,10 +228,6 @@
 
 
 /* Minimal monochrome map: quiet street context, strong flight annotations. */
-#planner-map.basemap-minimal .leaflet-tile-pane{
- filter:grayscale(1) saturate(0) brightness(1.075) contrast(.84);
-}
-#planner-map.basemap-minimal{background:#e3e6e3}
 .basemap-switch{display:flex;align-items:center;gap:7px;flex:0 0 auto;color:#9bb0a6;font:10px 'DM Mono',monospace;white-space:nowrap}
 .offset-planner .basemap-switch select{
  background:#202b2c;color:#e0ebe2;border:1px solid #415453;
@@ -977,7 +973,7 @@
  .offset-planner .planner-top .planner-logo img{width:70px}
  .offset-planner .planner-bar .field{flex-basis:100%}
  .offset-planner .planner-bar button{font-size:10px;padding:5px 6px}
- .offset-planner .map-top-controls .basemap-switch{display:none}
+ .offset-planner .map-top-controls{flex-wrap:wrap}
 }
 
 
@@ -2111,3 +2107,6 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner .airspace-popup label{display:block;color:#22392d;font-size:12px}
 .offset-planner .airspace-popup select{display:block;box-sizing:border-box;width:100%;max-width:255px;margin:5px 0 10px;padding:6px;min-height:38px;background:#edf4ed;border:1px solid #799984;color:#142d20;font-size:14px}
 .offset-planner #planner-map .zone-restore{background:#302518;border:1px solid #dcab62;color:#ffda99;min-height:34px;font-size:12px;padding:5px 10px;border-radius:6px}
+
+#planner-map .leaflet-tile-pane .maplibregl-map{pointer-events:none}
+.offset-planner .map-top-controls .basemap-switch select{width:124px;max-width:100%}

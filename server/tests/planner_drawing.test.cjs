@@ -38,7 +38,7 @@ test('sketch locks panning even with a fine pointer; Move restores it',()=>{
   clearMeasurement(){},syncMeasurementDragging(){},updateStats(){},
   window:{matchMedia:()=>({matches:false})},map:{getContainer:()=>({classList:{toggle:(k,v)=>classes[k]=v},style:{}}),
   dragging:{disable:()=>pan=false,enable:()=>pan=true},touchZoom:{disable:()=>zoom=false,enable:()=>zoom=true},doubleClickZoom:{disable(){},enable(){}}}});
- const start=src.indexOf('function setTool(next)');vm.runInContext(src.slice(start,src.indexOf('\nfunction applyBasemapStyle',start)),ctx);
+ const start=src.indexOf('function setTool(next)');vm.runInContext(src.slice(start,src.indexOf('\nconst basemapPicker',start)),ctx);
  ctx.setTool('sketch');assert.equal(pan,false);assert.equal(zoom,false);assert.equal(classes['map-sketching'],true);
  ctx.setTool('move');assert.equal(pan,true);assert.equal(zoom,true);assert.equal(classes['map-sketching'],false);
 });

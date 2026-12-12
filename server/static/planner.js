@@ -655,16 +655,103 @@ document.addEventListener('offset:flight-position',event=>{
  }
 });
 function setTool(next){document.dispatchEvent(new Event('offset:map-tool-changing'));if(next!=='measure')clearMeasurement();tool=next;if(next==='measure'){const wasSelecting=selectingWaypoints;selectingWaypoints=false;if(wasSelecting)renderMap();else renderWaypointEditor();map?.closePopup()}syncMeasurementDragging();if(map){map.getContainer().classList.toggle('map-sketching',next==='sketch');if(next==='sketch'||window.matchMedia('(pointer: coarse)').matches&&next!=='move'&&next!=='measure')map.dragging.disable();else map.dragging.enable();map.touchZoom[ next==='sketch'?'disable':'enable' ]();}document.querySelectorAll('[data-tool]').forEach(b=>{const active=b.dataset.tool===tool;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});if(map){map.getContainer().style.cursor=tool==='move'?'grab':'crosshair';map.doubleClickZoom[tool==='move'?'enable':'disable']()};updateStats()}
-function applyBasemapStyle(value){
- const minimal=value==='minimal';
- const node=$('planner-map');
- if(node)node.classList.toggle('basemap-minimal',minimal);
- const select=$('basemap-style');
- if(select)select.value=['minimal','standard','satellite'].includes(value)?value:'standard';
+const basemapPicker=$('basemap-style');
+const basemapKey='offset-planner-basemap-v1';
+const norwegianMaps={kartverket:'topo',grey:'topograatone',terrain:'toporaster'};
+const vectorMaps={dark:'dark',minimal:'positron'};
+let basemap=null,basemapRequest=0,vectorLoader=null;
+
+function loadMapScript(url){
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src=url;
+  script.onload=resolve;
+  script.onerror=reject;
+  document.head.append(script);
+ });
 }
-$('basemap-style').onchange=e=>applyBasemapStyle(e.target.value);
-applyBasemapStyle('standard');
-function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);map.createPane('waypoints').style.zIndex='640';L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
+async function loadVectorMaps(){
+ if(!window.maplibregl){
+  const root='https://unpkg.com/maplibre-gl@5.6.1/dist/';
+  const css=document.createElement('link');
+  css.rel='stylesheet';
+  css.href=root+'maplibre-gl.css';
+  document.head.append(css);
+  await loadMapScript(root+'maplibre-gl.js');
+ }
+ if(!L.maplibreGL)await loadMapScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js');
+}
+function standardMap(){
+ return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19,attribution:'© OpenStreetMap contributors'
+ });
+}
+function setBasemap(layer){
+ const previous=basemap;
+ try{
+  layer.addTo(map);
+ }catch(error){
+  // A failed WebGL context can leave a partially mounted Leaflet layer.
+  if(layer.getContainer?.()&&!layer.getMaplibreMap?.()){
+   layer.onRemove=()=>layer.getContainer().remove();
+  }
+  if(map.hasLayer(layer))map.removeLayer(layer);
+  throw error;
+ }
+ basemap=layer;
+ previous?.remove();
+}
+async function applyBasemapStyle(value){
+ const request=++basemapRequest;
+ const vector=vectorMaps[value],norwegian=norwegianMaps[value];
+ function fallback(){
+  if(request!==basemapRequest)return;
+  basemapRequest++;
+  basemapPicker.value='standard';
+  setBasemap(standardMap());
+  locationStatus('Map unavailable. Showing Standard.',true);
+ }
+ try{
+  if(vector){
+   vectorLoader??=loadVectorMaps().catch(error=>{vectorLoader=null;throw error});
+   await vectorLoader;
+   if(request!==basemapRequest)return;
+   const layer=L.maplibreGL({
+    style:'https://tiles.openfreemap.org/styles/'+vector,
+    interactive:false,pane:'tilePane',
+    attributionControl:{customAttribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors'}
+   });
+   setBasemap(layer);
+   const gl=layer.getMaplibreMap();
+   let ready=false;
+   gl.once('load',()=>{ready=true});
+   gl.on('error',event=>{
+    if(!ready&&(!gl.getStyle()||event.sourceId==='openmaptiles'&&!event.tile))fallback();
+   });
+  }else if(norwegian){
+   const layer=L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/'+norwegian+'/default/webmercator/{z}/{y}/{x}.png',{
+    maxNativeZoom:18,maxZoom:19,attribution:'© <a href="https://www.kartverket.no/">Kartverket</a>'
+   });
+   let loaded=false;
+   layer.on('tileload',()=>{loaded=true});
+   layer.once('load',()=>{if(!loaded)fallback()});
+   setBasemap(layer);
+  }else setBasemap(standardMap());
+  if(request===basemapRequest){
+   try{localStorage.setItem(basemapKey,value)}catch{}
+  }
+ }catch{fallback()}
+}
+function initBasemap(){
+ map.setMaxZoom(19);
+ let saved;
+ try{saved=localStorage.getItem(basemapKey)}catch{}
+ basemapPicker.value=Object.hasOwn(norwegianMaps,saved)||Object.hasOwn(vectorMaps,saved)?saved:'standard';
+ basemapPicker.onchange=()=>applyBasemapStyle(basemapPicker.value);
+ setBasemap(standardMap());
+ if(basemapPicker.value!=='standard')applyBasemapStyle(basemapPicker.value);
+}
+function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);map.createPane('waypoints').style.zIndex='640';initBasemap();map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
 
 function setupSketchEvents(){
  if(!map)return;
