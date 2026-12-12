@@ -563,9 +563,9 @@ function applySun(forceAppearance=false){
   description='Set Shot date to preview sunlight';
  }
  if(autoDusk){
-  if(!p)description='Add a waypoint for Auto dusk';
-  else if(!solar)description='Set Shot date to preview Auto dusk';
-  else if(!daylight||!active||amount>0)description='Auto dusk · '+(daylight&&amount>0?'low sun':solarPhase(elevation));
+  if(!p)description='Add a waypoint for Auto night';
+  else if(!solar)description='Set Shot date to preview Auto night';
+  else if(!daylight||!active||amount>0)description='Auto night · '+(daylight&&amount>0?'low sun':solarPhase(elevation));
  }
  const nightLight=sunSnapshot?.nightLight;
  if(amount===1)light=nightLight;

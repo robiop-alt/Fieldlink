@@ -72,7 +72,7 @@ function setup(google) {
   return { ctx, nodes, scene, viewer, buildingTileset, currentImageryLayer, nightLight, dayLight };
 }
 
-test('Auto dusk tints Google imagery without changing entities and restores regular sunlight on exit', () => {
+test('Auto night tints Google imagery without changing entities and restores regular sunlight on exit', () => {
   const { ctx, nodes, scene, viewer, buildingTileset, nightLight } = setup(true);
   nodes['sim-auto-dusk'].checked = true;
   ctx.applySun();
@@ -81,7 +81,7 @@ test('Auto dusk tints Google imagery without changing entities and restores regu
   assert.equal(viewer.shadows, false);
   assert.equal(viewer.entities.show, true);
   assert.match(buildingTileset.style.color, /#6d88b2/);
-  assert.match(nodes['sim-sun-status'].textContent, /Auto dusk · night/);
+  assert.match(nodes['sim-sun-status'].textContent, /Auto night · night/);
 
   nodes['sim-auto-dusk'].checked = false;
   ctx.applySun();
@@ -110,15 +110,15 @@ test('night preview restores the Re:Earth building palette, imagery and studio l
   assert.match(buildingTileset.style.color, /#d4c8b7/);
 });
 
-test('both previews expose only an unchecked Auto dusk toggle next to Sun & shadows', () => {
+test('both previews expose only an unchecked Auto night toggle next to Sun & shadows', () => {
   for (const page of ['planner-studio.html', 'planner.html']) {
-    assert.match(read(page), /Sun &amp; shadows<\/label><label[^>]+><input id="sim-auto-dusk" type="checkbox"> Auto dusk/);
+    assert.match(read(page), /Sun &amp; shadows<\/label><label[^>]+><input id="sim-auto-dusk" type="checkbox"> Auto night/);
     assert.doesNotMatch(read(page), /id="sim-night-preview"/);
   }
 });
 
 
-test('Auto dusk visibly darkens through golden and blue hour and continues to night', () => {
+test('Auto night visibly darkens through golden and blue hour and continues to night', () => {
   const { ctx, nodes, scene, currentImageryLayer, nightLight, dayLight } = setup(false);
   nodes['sim-sun-toggle'].checked = false;
   nodes['sim-auto-dusk'].checked = true;
@@ -150,7 +150,7 @@ test('Auto dusk visibly darkens through golden and blue hour and continues to ni
   ctx.applySun();
   assert.equal(ctx.duskAmount, 1);
   assert.equal(scene.light, nightLight);
-  assert.match(nodes['sim-sun-status'].textContent, /Auto dusk · night/);
+  assert.match(nodes['sim-sun-status'].textContent, /Auto night · night/);
 
   nodes['sim-auto-dusk'].checked = false;
   ctx.applySun();
@@ -159,7 +159,7 @@ test('Auto dusk visibly darkens through golden and blue hour and continues to ni
   assert.equal(currentImageryLayer.brightness, 1);
 });
 
-test('Auto dusk requires a shot date', () => {
+test('Auto night requires a shot date', () => {
   const { ctx, nodes } = setup(true);
   nodes['sim-auto-dusk'].checked = true;
   ctx.shotSunDate = () => null;
