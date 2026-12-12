@@ -533,14 +533,12 @@ function applySun(forceAppearance=false){
  const autoDusk=$('sim-auto-dusk').checked;
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
  const date=p?shotSunDate():null;
- window.OFFSETMatch?.update(date,p,solarAngles,active||autoDusk);
+ window.OFFSETMatch?.update(date,p,solarAngles,sunsetElevation);
  const solar=date&&Number.isFinite(date.getTime())?solarAngles(date,p[0],p[1]):null;
  const elevation=solar?.elevation*deg;
  const daylight=elevation>sunsetElevation;
- // Start dimming in golden hour. Twilight loses light faster near sunset
- // than near the end of astronomical twilight.
- const goldenHourElevation=6;
- const daylightRemaining=Math.min(1,Math.max(0,(elevation-nightElevation)/(goldenHourElevation-nightElevation)));
+ // Keep full exposure until sunset, then fade through twilight.
+ const daylightRemaining=Math.min(1,Math.max(0,(elevation-nightElevation)/(sunsetElevation-nightElevation)));
  const amount=autoDusk&&solar?1-daylightRemaining**2.2:0;
  if(amount!==duskAmount||forceAppearance===true){
   duskAmount=amount;
@@ -565,7 +563,7 @@ function applySun(forceAppearance=false){
  if(autoDusk){
   if(!p)description='Add a waypoint for Auto night';
   else if(!solar)description='Set Shot date to preview Auto night';
-  else if(!daylight||!active||amount>0)description='Auto night · '+(daylight&&amount>0?'low sun':solarPhase(elevation));
+  else if(!daylight||!active)description='Auto night · '+solarPhase(elevation);
  }
  const nightLight=sunSnapshot?.nightLight;
  if(amount===1)light=nightLight;

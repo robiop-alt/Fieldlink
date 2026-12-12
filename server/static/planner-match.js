@@ -9,8 +9,19 @@
   const nearest=[18,24,35,50,75].reduce((a,b)=>Math.abs(angle(a)-ref)<=Math.abs(angle(b)-ref)?a:b);
   return {ideal,nearest,ref,error:angle(nearest)-ref};
  }
+ const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ function sunTimes(heights,threshold,previous){
+  let up='—',down='—';
+  for(let minute=0;minute<1440;minute++){
+   const current=heights[minute];
+   if(previous<=threshold&&current>threshold)up=clock(minute);
+   if(previous>threshold&&current<=threshold)down=clock(minute);
+   previous=current;
+  }
+  if(up==='—'&&down==='—')return heights[0]>threshold?'Midnight sun':'Polar night';
+  return 'Sun up '+up+' · Sun down '+down;
+ }
  function period(samples,lo,hi){
-  const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
   const ranges=[];
   let start=null;
   for(let m=0;m<=1440;m++){
@@ -157,7 +168,7 @@
  const canvas=$('sun-guide'),windows=$('light-windows'),path=$('sun-path');
  const panel=canvas.closest('.shot-preview-panel');
  let dayKey='',points=[],current=null,last='';
- function update(date,p,angles){
+ function update(date,p,angles,threshold){
   current=null;last='';canvas.hidden=true;
   windows.hidden=false;
   if(!date||!Number.isFinite(+date)){
@@ -183,7 +194,11 @@
    }
    stops.push(lastColor+' 100%');
    $('sim-sun-time').style.setProperty('--sun-track','linear-gradient(to right,'+stops.join(',')+')');
-   windows.replaceChildren();
+   const previous=angles(new Date(start-60000),p[0],p[1]).elevation*deg;
+   const times=document.createElement('div');
+   times.style.color='#e1eee5';
+   times.textContent=sunTimes(heights,threshold,previous);
+   windows.replaceChildren(times);
    for(const [label,lo,hi,color] of [['Golden hour',-4,6,'#ffca78'],['Blue hour',-6,-4,'#9dcaff']]){
     const row=document.createElement('div');row.style.color=color;
     row.textContent=label+'  '+period(heights,lo,hi);windows.append(row);

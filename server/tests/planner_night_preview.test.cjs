@@ -118,7 +118,7 @@ test('both previews expose only an unchecked Auto night toggle next to Sun & sha
 });
 
 
-test('Auto night visibly darkens through golden and blue hour and continues to night', () => {
+test('Auto night stays bright until sunset and darkens through blue hour to night', () => {
   const { ctx, nodes, scene, currentImageryLayer, nightLight, dayLight } = setup(false);
   nodes['sim-sun-toggle'].checked = false;
   nodes['sim-auto-dusk'].checked = true;
@@ -128,13 +128,14 @@ test('Auto night visibly darkens through golden and blue hour and continues to n
   assert.equal(currentImageryLayer.brightness, 1);
   assert.equal(scene.light, dayLight);
 
-  const brightness = [3, -4, -5, -6].map(elevation => {
+  const brightness = [3, 0, -.8, -1, -4, -5, -6].map(elevation => {
     ctx.elevation = elevation * Math.PI / 180;
     ctx.applySun();
     return currentImageryLayer.brightness;
   });
-  assert.ok(brightness[0] < .9);
-  for (let i = 1; i < brightness.length; i++) {
+  assert.deepEqual(brightness.slice(0,3), [1,1,1]);
+  assert.ok(brightness[3] < 1);
+  for (let i = 4; i < brightness.length; i++) {
     assert.ok(brightness[i - 1] - brightness[i] > .02);
   }
   ctx.elevation = -9 * Math.PI / 180;

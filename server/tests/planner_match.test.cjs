@@ -3,7 +3,7 @@ const test=require('node:test');
 const vm=require('node:vm');
 const read=name=>require('node:fs').readFileSync(__dirname+'/../static/'+name,'utf8');
 const source=read('planner-match.js');
-const {match,period,project}=vm.runInNewContext(source.slice(source.indexOf('const deg='),source.indexOf('const menu='))+';({match,period,project})');
+const {match,period,project,sunTimes}=vm.runInNewContext(source.slice(source.indexOf('const deg='),source.indexOf('const menu='))+';({match,period,project,sunTimes})');
 test('X9 matches horizontal angle using active widths and reports signed lens error',()=>{
  assert.equal(match(36,50,36).error,0);
  const m=match(24,35,36);
@@ -48,4 +48,15 @@ test('both preview toolbars target distinct inline panels below the timeline',()
    assert.ok(html.indexOf('id="tool-'+tool+'"')>dock);
   }
  }
+});
+
+test('sun times use the first minute across the horizon, including midnight and polar days',()=>{
+ const day=Array(1440).fill(-10);
+ const horizon=-50/60;
+ assert.equal(sunTimes(day,horizon,-10),'Polar night');
+ day.fill(1,480,960);
+ assert.equal(sunTimes(day,horizon,-10),'Sun up 08:00 · Sun down 16:00');
+ day.fill(1);
+ assert.equal(sunTimes(day,horizon,1),'Midnight sun');
+ assert.equal(sunTimes(day,horizon,-1),'Sun up 00:00 · Sun down —');
 });
