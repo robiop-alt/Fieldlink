@@ -86,7 +86,7 @@ function normalized(data){
 }
 async function load(){try{const data=await api('/api/admin/planner');plans=data.plans.map(normalized);current=plans[0]||null;if(!current){await createPlan('Untitled plan');return}selectPlan(current.id)}catch(e){state('Load error');alert(e.message)}}
 async function createPlan(name){try{const result=await api('/api/admin/planner',{method:'POST',body:JSON.stringify({name})});plans.unshift(normalized(result));selectPlan(result.id);state('Saved')}catch(e){alert(e.message)}}
-function selectPlan(id){if(saveTimer){clearTimeout(saveTimer);saveTimer=null;const pending=current;saveNow(pending)}current=plans.find(p=>p.id===id);activeShot=0;activeWaypoint=0;selectedWaypoints.clear();selectionShot=null;historyForPlan();if(map&&current?.center&&Number.isFinite(current.center.lat)&&Number.isFinite(current.center.lng)){map.setView([current.center.lat,current.center.lng],current.zoom||12)}if(current&&!current.shots.length){const shot=blankShot('Opening shot');shot.marshals=current.marshals||[];current.marshals=[];current.shots.push(shot);scheduleSave()}render();renderMap()}
+function selectPlan(id){if(saveTimer){clearTimeout(saveTimer);saveTimer=null;const pending=current;saveNow(pending)}current=plans.find(p=>p.id===id);activeShot=0;activeWaypoint=0;selectedWaypoints.clear();selectionShot=null;if(map&&current?.center&&Number.isFinite(current.center.lat)&&Number.isFinite(current.center.lng)){map.setView([current.center.lat,current.center.lng],current.zoom||12)}if(current&&!current.shots.length){const shot=blankShot('Opening shot');shot.marshals=current.marshals||[];current.marshals=[];current.shots.push(shot);scheduleSave()}render();renderMap()}
 function render(){const select=$('plan-select');select.replaceChildren(...plans.map(p=>{const el=document.createElement('option');el.value=p.id;el.textContent=p.name;return el}));select.value=current?.id||'';const mobile=$('mobile-shot');mobile.replaceChildren(...(current?.shots||[]).map((shot,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+(shot.name||'Untitled shot');return option}));mobile.value=String(activeShot);const list=$('shot-list');list.replaceChildren();current?.shots.forEach((shot,i)=>{const item=document.createElement('div');item.className='shot-item'+(i===activeShot?' active':'');const count=document.createElement('span');count.className='shot-count';count.textContent=shot.route.length+' pts';const n=document.createElement('span');n.className='shot-number';n.textContent=String(i+1).padStart(2,'0');const b=document.createElement('button');b.textContent=shot.name||'Untitled shot';b.onclick=()=>{readFields();activeShot=i;activeWaypoint=0;render();renderMap()};item.append(n,b,count);addShotOrdering(item,i);list.append(item)});const shot=getShot();loading=true;for(const key of ['name','description','drone','lens','date','time'])$('shot-'+key).value=shot?.[key]??'';$('shot-time').value=shotTime(shot);$('pdf-closure-area').checked=shot?.pdfClosureArea!==false;loading=false;syncDateDisplay();syncLensControls();updateConeControls();updateStats();document.dispatchEvent(new Event('offset:shot-rendered'))}
 // Older plans used named periods; retain their existing preview clock values.
 function shotTime(shot=getShot()){
@@ -101,35 +101,52 @@ function setShotTime(value){
  document.dispatchEvent(new Event('offset:shot-time-changed'));
 }
 function readFields(){const shot=getShot();if(!shot||loading)return;syncDateDisplay();for(const key of ['name','description','drone','lens','date','time'])shot[key]=$('shot-'+key).value;const active=$('shot-list').querySelector('.active button:not(.shot-drag-handle)');if(active)active.textContent=shot.name||'Untitled shot';const selected=$('mobile-shot').options[activeShot];if(selected)selected.textContent=(activeShot+1)+'. '+(shot.name||'Untitled shot');if(shot.time)shot.sunHour=Number(shot.time.slice(0,2))+Number(shot.time.slice(3))/60;scheduleSave();document.dispatchEvent(new Event('offset:shot-time-changed'))}
-// Session history is isolated per plan. Map pan/zoom never creates edit steps.
-const histories=new Map();
+// Each shot owns its map history. Preview and shot settings are saved separately.
+const histories=new WeakMap();
 let selectedMapObject=null;
 let restoringHistory=false,selectedWaypoints=new Set(),selectionShot=null,selectingWaypoints=false;
-function editSnapshot(){return {name:current.name,shots:clone(current.shots),marshals:clone(current.marshals||[])}}
-function historyForPlan(){
- if(!current)return null;
- if(!histories.has(current.id))histories.set(current.id,{past:[],future:[],present:editSnapshot(),group:'',time:0});
- return histories.get(current.id);
+function editSnapshot(){
+ const shot=getShot();
+ const waypointCones=clone(shot.waypointCones||[]);
+ // A lens or sensor change recalculates automatic fields of view.
+ for(const cone of waypointCones){
+  if(cone?.lensAuto)delete cone.fov;
+ }
+ return {
+  route:clone(shot.route||[]),waypointCones,target:clone(shot.target??null),
+  sketches:clone(shot.sketches||[]),textBoxes:clone(shot.textBoxes||[]),
+  marshals:clone(shot.marshals||[])
+ };
 }
-function historyButtons(){const h=historyForPlan();$('undo-point').disabled=!h?.past.length;$('redo-edit').disabled=!h?.future.length}
+function mapHistory(){
+ const shot=getShot();
+ if(!shot)return null;
+ if(!histories.has(shot)){
+  histories.set(shot,{past:[],future:[],present:editSnapshot(),group:'',time:0});
+ }
+ return histories.get(shot);
+}
+function historyButtons(){const h=mapHistory();$('undo-point').disabled=!h?.past.length;$('redo-edit').disabled=!h?.future.length}
 function recordEdit(){
- const h=historyForPlan();if(!h||restoringHistory)return;
+ const h=mapHistory();if(!h||restoringHistory)return;
  const next=editSnapshot();if(JSON.stringify(next)===JSON.stringify(h.present))return;
  const field=document.activeElement;
- const group=field?.matches?.('input,textarea')?getShot()?.id+':'+field.id:'';
+ const continuous=field?.matches?.('input[type=range]')&&field.id!=='sim-sun-time'&&field.id!=='sim-seek';
+ const group=continuous?field.id:'';
  const now=Date.now();
  if(!group||group!==h.group||now-h.time>700){h.past.push(h.present);if(h.past.length>50)h.past.shift()}
  h.present=next;h.future=[];h.group=group;h.time=now;historyButtons();
 }
 function travelHistory(direction){
- const h=historyForPlan(),from=direction==='undo'?h?.past:h?.future;
+ const h=mapHistory(),from=direction==='undo'?h?.past:h?.future;
  if(!from?.length)return;
- const activeId=getShot()?.id;
  const to=direction==='undo'?h.future:h.past;to.push(h.present);
  h.present=from.pop();h.group='';
  restoringHistory=true;
- Object.assign(current,clone(h.present));
- activeShot=Math.max(0,current.shots.findIndex(s=>s.id===activeId));activeWaypoint=0;
+ Object.assign(getShot(),clone(h.present));
+ activeWaypoint=Math.max(0,Math.min(activeWaypoint,getShot().route.length-1));
+ selectedMapObject=null;
+ map?.closePopup();
  selectedWaypoints.clear();selectionShot=null;
  render();renderMap();h.present=editSnapshot();scheduleSave();restoringHistory=false;historyButtons();
 }
