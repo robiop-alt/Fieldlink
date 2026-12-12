@@ -510,24 +510,18 @@ function defaultSunControls(){
 function applySun(){
  defaultSunControls();
  if(!viewer||viewer.isDestroyed()||!window.Cesium)return;
- const C=window.Cesium,active=$('sim-sun-toggle').checked;
+ const C=window.Cesium,active=$('sim-sun-toggle').checked,night=isNightPreview();
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
- if(!active||!p){
-  viewer.shadows=false;viewer.scene.shadowMap.enabled=false;
-  viewer.scene.globe.enableLighting=false;
-  if(buildingTileset)buildingTileset.shadows=C.ShadowMode.DISABLED;
-  $('sim-sun-status').textContent='Off · studio lighting';
-  // Revert to soft, consistent fill to avoid dark shadow sides.
-  if(sunSnapshot?.light)viewer.scene.light=sunSnapshot.light;
-  return;
- }
- const date=shotSunDate();
+ const date=active&&p&&!night?shotSunDate():null;
  if(!date||!Number.isFinite(date.getTime())){
   viewer.shadows=false;viewer.scene.shadowMap.enabled=false;
   viewer.scene.globe.enableLighting=false;
   if(buildingTileset)buildingTileset.shadows=C.ShadowMode.DISABLED;
-  if(sunSnapshot?.light)viewer.scene.light=sunSnapshot.light;
-  $('sim-sun-status').textContent='Set Shot date to preview sunlight';return;
+  $('sim-sun-status').textContent=night?'Night preview · blue hour':
+   active&&p?'Set Shot date to preview sunlight':'Off · studio lighting';
+  const light=night?sunSnapshot?.nightLight:sunSnapshot?.light;
+  if(light)viewer.scene.light=light;
+  return;
  }
  const solar=solarAngles(date,p[0],p[1]);
  const az=solar.azimuth,elev=solar.elevation;
@@ -735,25 +729,21 @@ function renderRoute(){
    network access and browsers encountered CORS failures. */
 const BUILDING_TILESET_URL='https://buildings.reearth.land/tileset.json';
 function configureBuildings(){
- if(!buildingTileset||!window.Cesium||$('sim-3d-source').value==='google')return;
- const C=window.Cesium,choice=$('sim-building-style').value;
+ if(!buildingTileset||!window.Cesium||!viewer?.scene.globe.show)return;
+ const C=window.Cesium,choice=$('sim-building-style').value,night=isNightPreview();
  // Add ambient sky illumination to dark façades. This is diffuse fill,
  // separate from the main directional source; do not flatten all shading.
  if(buildingTileset.imageBasedLighting){
-  buildingTileset.imageBasedLighting.imageBasedLightingFactor=new C.Cartesian2(2.5,.8);
-  buildingTileset.imageBasedLighting.luminanceAtZenith=.65;
+  buildingTileset.imageBasedLighting.imageBasedLightingFactor=new C.Cartesian2(night?1.2:2.5,night?.45:.8);
+  buildingTileset.imageBasedLighting.luminanceAtZenith=night?.4:.65;
  }
  // Many Re:Earth / Overture tiles do not expose per-feature `height`.
  // Height-dependent style conditions previously crashed Cesium rendering.
  // Use safe, consistent colors that preserve surface normal shading.
- const colors={
-  original:"color('white')",
-  natural:"color('#d4c8b7')",
-  contrast:"color('#a9b7ba')"
- };
+ const colors=night?{original:'#8fa5c5',natural:'#8793ae',contrast:'#748ba9'}:
+  {original:'#ffffff',natural:'#d4c8b7',contrast:'#a9b7ba'};
  const color=colors[choice]||colors.original;
- buildingTileset.style=new C.Cesium3DTileStyle({color});
-
+ buildingTileset.style=new C.Cesium3DTileStyle({color:"color('"+color+"')"});
 }
 function satelliteLayer(C){
  return new C.ImageryLayer(new C.UrlTemplateImageryProvider({
@@ -784,6 +774,7 @@ function setImageryMode(){
   layers.add(next,0);
   if(currentImageryLayer&&layers.contains(currentImageryLayer))layers.remove(currentImageryLayer,true);
   currentImageryLayer=next;
+  applyPreviewAppearance();
   $('sim-imagery-hint').textContent=satellite?'Satellite images provided by MapTiler.':'Street map selected.';
  }catch(error){
   console.warn('OFFSET imagery:',error);
@@ -808,16 +799,27 @@ async function switch3dSource(){
  }
  loadBuildings(at,epoch,true);
 }
-function configureSky(google){
+function isNightPreview(){return $('sim-night-preview').checked}
+function applyPreviewAppearance(){
  if(!viewer||viewer.isDestroyed())return;
- const C=window.Cesium,scene=viewer.scene;
- // Photogrammetry replaces the globe, so Cesium's normal Earth atmosphere
- // may not render. A non-black sky background remains visible above the mesh.
- scene.backgroundColor=C.Color.fromCssColorString('#a8cfe5');
+ const C=window.Cesium,scene=viewer.scene,night=isNightPreview();
+ // The photorealistic mesh replaces the globe. Tint the tiles, keeping
+ // waypoint entities and provider attribution independent of the lighting.
+ const google=!scene.globe.show;
+ scene.backgroundColor=C.Color.fromCssColorString(night?'#172841':'#a8cfe5');
  if(scene.skyBox)scene.skyBox.show=false;
- if(scene.skyAtmosphere)scene.skyAtmosphere.show=!google;
+ if(scene.skyAtmosphere)scene.skyAtmosphere.show=!google&&!night;
  if(scene.sun)scene.sun.show=false;
  if(scene.moon)scene.moon.show=false;
+ if(currentImageryLayer){
+  currentImageryLayer.brightness=night?.42:1;
+  currentImageryLayer.saturation=night?.6:1;
+ }
+ if(buildingTileset){
+  if(google)buildingTileset.style=night?new C.Cesium3DTileStyle({color:"color('#6d88b2')"}):undefined;
+  else configureBuildings();
+ }
+ applySun();
 }
 function buildingStatus(message){
  const node=$('sim-building-status');if(node)node.textContent=message;
@@ -843,6 +845,7 @@ async function loadBuildings(point,run,force=false){
  if(force)discardBuildingTileset();
  const request=++buildingEpoch;
  viewer.scene.globe.show=true;
+ applyPreviewAppearance();
  buildingStatus(google?'Connecting Google Photorealistic 3D Tiles…':'Connecting Re:Earth buildings…');
  try{
   const C=window.Cesium;
@@ -861,16 +864,10 @@ async function loadBuildings(point,run,force=false){
   }
   buildingTileset=tileset;
   viewer.scene.primitives.add(tileset);
-  applySun();
   applyQuality();
-  if(google){
-   // The Google mesh contains its own terrain and textures.
-   viewer.scene.globe.show=false;
-  }else{
-   viewer.scene.globe.show=true;
-   configureBuildings();
-  }
-  configureSky(google);
+  // The Google mesh contains its own terrain and textures.
+  viewer.scene.globe.show=!google;
+  applyPreviewAppearance();
   buildingStatus(google?'Google 3D connected · streaming photo tiles…':'Re:Earth connected · loading buildings…');
   tileset.tileVisible.addEventListener(()=>{
    if(request!==buildingEpoch||!enabled)return;
@@ -890,7 +887,7 @@ async function loadBuildings(point,run,force=false){
   buildingStatus(google?'Google 3D unavailable · check token and asset':'Re:Earth buildings unavailable · Reload');
   if(google){
    viewer.scene.globe.show=true;
-   configureSky(false);
+   applyPreviewAppearance();
    $('sim-3d-source').value='reearth';
    showGoogleControls();
    loadBuildings(point,run,true);
@@ -1191,7 +1188,6 @@ async function initialise(run){
  viewer.camera.moveEnd.addEventListener(()=>{if(!playing)queueStillQuality()});
  applyQuality();
  showGoogleControls();
- configureSky(false);
  viewer.scene.globe.depthTestAgainstTerrain=false;
  // This is a shot-planning preview, not an astronomical lighting simulation.
  // Prevent night-time globe darkness and harsh sun-dependent building shadows.
@@ -1217,14 +1213,17 @@ async function initialise(run){
  viewer.scene.light=new C.DirectionalLight({
   direction:lightDirection,intensity:1.25
  });
- sunSnapshot={light:viewer.scene.light};
+ sunSnapshot={
+  light:viewer.scene.light,
+  nightLight:new C.DirectionalLight({direction:lightDirection,color:C.Color.fromCssColorString('#aac2ee'),intensity:.7})
+ };
  viewer.scene.fog.enabled=false;
  if(!enabled||run!==epoch)return;
  installEditing();
  overlay('');
  renderRoute();showCamera();
  document.dispatchEvent(new Event('offset:sim-ready'));
- applySplitLayout();applySun();
+ applySplitLayout();applyPreviewAppearance();
  sampleRouteTerrain(run);
  status('3D camera follows each waypoint camera cone · sampling terrain heights.');
  loadBuildings(route(core()?.getShot())[core()?.getActiveWaypoint()]||route(core()?.getShot())[0],run);
@@ -1467,6 +1466,7 @@ $('sim-layout').addEventListener('change',()=>{
  applySplitLayout();
 });
 $('sim-sun-toggle').addEventListener('change',applySun);
+$('sim-night-preview').addEventListener('change',applyPreviewAppearance);
 $('sim-sun-time').addEventListener('input',()=>{
  const minutes=Number($('sim-sun-time').value);
  const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
