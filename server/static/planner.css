@@ -2099,3 +2099,15 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 #sim-ref-transport #sim-ref-seek{flex:1;min-width:70px}
 #sim-ref-transport label{flex-basis:100%;min-height:32px}
 #ref-offset{min-width:0;width:100%;padding:4px}
+
+.airspace-controls:has(.zone-picker[open]){flex-wrap:wrap}
+.zone-picker[hidden],.zone-picker button[hidden]{display:none!important}
+.zone-picker>summary{cursor:pointer;color:#c6e6af;padding:7px 4px;font-size:12px}
+.zone-picker[open]{flex:1 0 100%;min-width:0}
+.zone-picker .zone-list{max-height:220px;overflow:auto;overscroll-behavior:contain}
+.offset-planner .zone-list label{display:flex;align-items:center;gap:8px;min-height:38px;margin:0;color:#e0eee6;cursor:pointer;font-size:12px}
+.offset-planner .zone-list input{width:18px;height:18px;min-height:18px;margin:0;accent-color:#78be58}
+.zone-list .airspace-dot{flex-shrink:0}
+.offset-planner .airspace-popup label{display:block;color:#22392d;font-size:12px}
+.offset-planner .airspace-popup select{display:block;box-sizing:border-box;width:100%;max-width:255px;margin:5px 0 10px;padding:6px;min-height:38px;background:#edf4ed;border:1px solid #799984;color:#142d20;font-size:14px}
+.offset-planner #planner-map .zone-restore{background:#302518;border:1px solid #dcab62;color:#ffda99;min-height:34px;font-size:12px;padding:5px 10px;border-radius:6px}

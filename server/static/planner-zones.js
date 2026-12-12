@@ -25,10 +25,126 @@ const style=feature=>{
   const palette={red:'#e45e63',yellow:'#e5bc53',blue:'#5a9dde'};
   return {color:palette[c],weight:1.6,fillColor:palette[c],fillOpacity:c==='red'?.18:.12,opacity:.88};
 };
-function bindPopup(feature,zone){
+const hiddenZones=new Set();
+const picker=document.createElement('details');
+picker.className='zone-picker';
+picker.hidden=true;
+const summary=document.createElement('summary');
+const restore=document.createElement('button');
+restore.type='button';
+restore.className='secondary';
+restore.textContent='Show all zones';
+const list=document.createElement('div');
+list.className='zone-list';
+picker.append(summary,restore,list);
+toggle.closest('.airspace-controls').append(picker);
+let entries=[],popup=null,filterControl=null;
+function updateFilterControl(){
+  if(!hiddenZones.size){
+    filterControl?.remove();
+    filterControl=null;
+    return;
+  }
+  if(!filterControl){
+    filterControl=L.control({position:'bottomleft'});
+    filterControl.onAdd=()=>{
+      const button=L.DomUtil.create('button','zone-restore');
+      button.type='button';
+      L.DomEvent.disableClickPropagation(button);
+      button.addEventListener('click',showAll);
+      return button;
+    };
+    filterControl.addTo(map);
+  }
+  filterControl.getContainer().textContent=hiddenZones.size+' hidden · Show all zones';
+}
+function zoneKey(feature){
+  const props=feature.properties;
+  return props.identifier||props.name;
+}
+function closePopup(){
+  if(popup)popup.remove();
+  popup=null;
+}
+function applyVisibility(){
+  updateFilterControl();
+  for(const entry of entries){
+    const hidden=hiddenZones.has(entry.key);
+    if(hidden)layer.removeLayer(entry.zone);
+    else if(!layer.hasLayer(entry.zone))layer.addLayer(entry.zone);
+  }
+  layer.bringToBack();
+  summary.textContent=hiddenZones.size?'Layers · '+hiddenZones.size+' hidden':'Layers';
+  restore.hidden=!hiddenZones.size;
+  for(const input of list.querySelectorAll('input'))input.checked=!hiddenZones.has(input.value);
+}
+function showAll(){
+  closePopup();
+  hiddenZones.clear();
+  applyVisibility();
+}
+restore.addEventListener('click',showAll);
+function buildPicker(){
+  list.replaceChildren();
+  const unique=new Map(entries.map(entry=>[entry.key,entry.feature.properties]));
+  const sorted=[...unique].sort((a,b)=>a[1].name.localeCompare(b[1].name,'nb'));
+  for(const [key,props] of sorted){
+    const label=document.createElement('label');
+    const input=document.createElement('input');
+    input.type='checkbox';
+    input.value=key;
+    input.addEventListener('change',()=>{
+      closePopup();
+      if(input.checked)hiddenZones.delete(key);
+      else hiddenZones.add(key);
+      applyVisibility();
+    });
+    const dot=document.createElement('i');
+    dot.className='airspace-dot '+category(props);
+    label.append(input,dot,document.createTextNode(props.name));
+    list.append(label);
+  }
+  picker.hidden=!entries.length&&!hiddenZones.size;
+  applyVisibility();
+}
+function zonesAt(point,clicked){
+  const coords=[point.lng,point.lat];
+  return entries.filter(entry=>!hiddenZones.has(entry.key)&&(
+    entry.zone===clicked||entry.bounds.contains(point)&&window.OffsetPopulation.contains(coords,entry.feature)
+  )).sort((a,b)=>a.size-b.size);
+}
+function inspect(point,clicked){
+  const hits=zonesAt(point,clicked);
+  if(!hits.length)return;
+  const content=document.createElement('div');
+  content.className='airspace-popup';
+  const details=document.createElement('div');
+  if(hits.length>1){
+    const label=document.createElement('label');
+    label.textContent=hits.length+' zones here';
+    const select=document.createElement('select');
+    for(const [index,entry] of hits.entries()){
+      select.add(new Option(entry.feature.properties.name,String(index)));
+    }
+    select.addEventListener('change',()=>{
+      details.replaceChildren(zoneDetails(hits[select.selectedIndex].feature));
+      popup?.update();
+    });
+    label.append(select);
+    content.append(label);
+  }
+  details.append(zoneDetails(hits[0].feature));
+  content.append(details);
+  if(hiddenZones.size){
+    const note=document.createElement('small');
+    note.textContent='Zone filters active · '+hiddenZones.size+' hidden';
+    content.append(note);
+  }
+  popup=L.popup({maxWidth:280,maxHeight:260}).setLatLng(point).setContent(content).openOn(map);
+}
+function zoneDetails(feature){
   const props=feature.properties||{};
   const div=document.createElement('div');
-  div.className='airspace-popup';
   const title=document.createElement('strong');title.textContent=props.name||'Drone zone';div.append(title);
   for(const [label,value] of [
     ['Restriction',props.restriction],
@@ -42,9 +158,16 @@ function bindPopup(feature,zone){
     p.append(key,document.createTextNode(String(value)));div.append(p);
   }
   const note=document.createElement('small');note.textContent='Advisory map only · verify NOTAM, AIP and permissions';div.append(note);
-  zone.bindPopup(div,{maxWidth:300});
+  return div;
 }
 function remove(){
+  requestNumber++;
+  lastBounds='';
+  closePopup();
+  entries=[];
+  filterControl?.remove();
+  filterControl=null;
+  picker.hidden=true;
   if(abort){abort.abort();abort=null}
   if(timer){clearTimeout(timer);timer=null}
   if(layer&&map){map.removeLayer(layer);layer=null}
@@ -79,10 +202,18 @@ async function refresh(force=false){
     const data=await result.json();
     if(!map||!toggle.checked||thisRequest!==requestNumber)return;
     if(!data||data.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error('Unexpected zone data');
-    const next=L.geoJSON(data,{style,onEachFeature:bindPopup,interactive:true});
+    const next=L.geoJSON(data,{style,interactive:true});
+    const nextEntries=next.getLayers().map(zone=>{
+      const feature=zone.feature;
+      const bounds=zone.getBounds();
+      const size=(bounds.getEast()-bounds.getWest())*(bounds.getNorth()-bounds.getSouth());
+      zone.on('click',event=>inspect(event.latlng,zone));
+      return {zone,feature,bounds,size,key:zoneKey(feature)};
+    });
     if(layer)map.removeLayer(layer);
     layer=next.addTo(map);
-    if(layer.bringToBack)layer.bringToBack();
+    entries=nextEntries;
+    buildPicker();
     const count=data.features.length;
     const stale=data.stale?' · cached (may be outdated)':'';
     const clipped=data.truncated?' · incomplete at this zoom — zoom in':'';
@@ -91,8 +222,7 @@ async function refresh(force=false){
   }catch(error){
     if(error.name==='AbortError')return;
     if(thisRequest!==requestNumber)return;
-    if(layer){map.removeLayer(layer);layer=null}
-    lastBounds='';
+    remove();
     setStatus((error.message||'Could not load drone zones')+' No clearance can be inferred from this map.','error');
   }
 }
@@ -101,7 +231,7 @@ function schedule(){
   timer=setTimeout(()=>refresh(),350);
 }
 toggle.addEventListener('change',()=>{
-  if(!toggle.checked){remove();lastBounds='';setStatus('Drone zone layer off.','notice')}
+  if(!toggle.checked){hiddenZones.clear();picker.open=false;remove();lastBounds='';setStatus('Drone zone layer off.','notice')}
   else{lastBounds='';refresh(true)}
 });
 document.addEventListener('offset:planner-map-ready',event=>{
@@ -110,5 +240,5 @@ document.addEventListener('offset:planner-map-ready',event=>{
   map.on('moveend',schedule);
   if(toggle.checked)refresh(true);
 });
-window.addEventListener('pageshow',event=>{if(event.persisted){toggle.checked=false;remove();lastBounds='';setStatus('Drone zone layer off.','notice')}});
+window.addEventListener('pageshow',event=>{if(event.persisted){toggle.checked=false;hiddenZones.clear();picker.open=false;remove();lastBounds='';setStatus('Drone zone layer off.','notice')}});
 })();
