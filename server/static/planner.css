@@ -2047,3 +2047,32 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner .camera-match-options input{min-width:0;width:100%;font-size:14px;padding:4px}
 #match-result{display:block;margin:7px 0;font-size:12px;line-height:1.5;color:#ffda90}
 #match-apply{white-space:normal;width:100%;font-size:12px}
+
+/* Preview tools follow the width of the resizable preview pane. */
+#shot-simulator-controls{container:preview-tools / inline-size}
+#shot-simulator-controls .sim-framing-menu>summary{
+ display:flex;justify-content:center;gap:6px;min-width:41px;min-height:41px;
+}
+#shot-simulator-controls .sim-framing-menu[open]>summary{background:#274833;color:#c9fad3}
+.preview-tool-group{display:flex;gap:5px;margin-left:auto}
+@container preview-tools (max-width:670px){
+ .sim-framing-menu>summary span{display:none}
+}
+#shot-simulator-controls .sim-framing-options{
+ width:min(328px,100%);max-height:min(55dvh,500px);overflow:auto;overscroll-behavior:contain;
+}
+#shot-simulator-controls .sim-framing-options select{width:100%;max-width:100%;min-width:0}
+#shot-simulator-controls .light-options .sim-sun-controls{border:0;padding:0;gap:6px 12px}
+#shot-simulator-controls .light-options .sim-sun-controls>label{display:flex;min-height:32px}
+#shot-simulator-controls .light-options .sim-sun-time{flex-basis:100%}
+#shot-simulator-controls .light-options .sim-sun-status,
+#shot-simulator-controls .light-options .sim-sun-date{display:block;white-space:normal}
+#ref-done{position:absolute;z-index:9;top:10px;left:10px;background:#193526;color:white}
+#ref-done[hidden],#ref-delay-row[hidden],#sim-ref-transport[hidden]{display:none!important}
+#sim-reference-overlay.adjusting{touch-action:none;pointer-events:auto;cursor:move;z-index:4}
+.ref-transform{display:flex;gap:6px}
+.ref-transform button{flex:1}
+#sim-ref-transport{flex-wrap:wrap}
+#sim-ref-transport #sim-ref-seek{flex:1;min-width:70px}
+#sim-ref-transport label{flex-basis:100%;min-height:32px}
+#ref-offset{min-width:0;width:100%;padding:4px}

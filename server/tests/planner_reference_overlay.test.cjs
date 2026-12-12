@@ -118,3 +118,47 @@ test('both planner screens expose separate monitor and recording controls',()=>{
   assert.ok(html.indexOf('/static/planner-reference-overlay.js')<html.indexOf('/static/planner-preview-capture.js'));
  }
 });
+
+test('linked video follows shot time, pause, offset and end of clip',()=>{
+ const {api,node,video}=setup();
+ const file=node('sim-ref-file');
+ file.files=[{name:'clip.mp4',type:'video/mp4'}];
+ file.handlers.change();
+ node('ref-sync').checked=true;
+ node('ref-sync').handlers.change();
+ api.timeline(4,true);
+ assert.equal(video().currentTime,4);
+ assert.equal(video().paused,false);
+ api.timeline(5,false);
+ assert.equal(video().paused,true);
+ node('ref-offset').valueAsNumber=-2;
+ node('ref-offset').handlers.input();
+ assert.equal(video().currentTime,3);
+ api.timeline(1,true);
+ assert.equal(video().currentTime,0);
+ assert.equal(video().paused,true);
+ api.timeline(15,true);
+ assert.equal(video().currentTime,12);
+ assert.equal(video().paused,true);
+ node('ref-sync').checked=false;
+ node('ref-sync').handlers.change();
+ api.timeline(2,false);
+ assert.equal(video().currentTime,12);
+});
+
+test('recorded reference uses the selected scale and rotation around the gate center',()=>{
+ const {api,node}=setup();
+ Object.assign(node('img'),{naturalWidth:1600,naturalHeight:900});
+ node('sim-ref-record').checked=true;
+ node('sim-ref-record').handlers.change();
+ node('ref-scale').value='1.5';
+ node('ref-scale').handlers.input();
+ node('ref-angle').value='90';
+ node('ref-angle').handlers.input();
+ const changes=[];
+ api.beginRecording().draw({
+  save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(){},
+  translate:(x,y)=>changes.push([x,y]),rotate:a=>changes.push(a),scale:(x,y)=>changes.push([x,y])
+ },{x:10,y:20,width:1600,height:900});
+ assert.deepEqual(changes,[[810,470],Math.PI/2,[1.5,1.5]]);
+});

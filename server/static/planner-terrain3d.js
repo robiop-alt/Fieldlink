@@ -972,6 +972,7 @@ function syncTimeline(total){
  const speed=Math.max(.5,Number($('sim-speed').value)||3);
  const distance=Math.min(Math.max(0,playElapsed),total);
  const current=total>0?distance/speed:0,full=total/speed;
+ window.OFFSETPlannerReference?.timeline(current,playing);
  const seek=$('sim-seek');
  seek.value=total>0?String(Math.round(distance/total*1000)):'0';
  seek.disabled=total<=0;

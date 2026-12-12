@@ -12,9 +12,12 @@ function extract(name) {
 test('timeline duration supports half a metre per second', () => {
   const nodes = {};
   const $ = id => nodes[id] ??= { value: id === 'sim-speed' ? '.5' : '', style: { setProperty() {} }, setAttribute() {} };
-  const context = vm.createContext({ $, playElapsed: 50 });
+  const positions = [];
+  const window = { OFFSETPlannerReference: { timeline: (seconds, playing) => positions.push([seconds, playing]) } };
+  const context = vm.createContext({ $, playElapsed: 50, playing: true, window });
   vm.runInContext(extract('clock') + '\n' + extract('syncTimeline'), context);
   context.syncTimeline(100);
+  assert.deepEqual(positions, [[100, true]]);
   assert.equal($('sim-time-current').textContent, '1:40');
   assert.equal($('sim-time-total').textContent, '3:20');
 });
