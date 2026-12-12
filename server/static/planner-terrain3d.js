@@ -501,9 +501,9 @@ function defaultSunControls(){
  slider.setAttribute('aria-valuetext',time);
  $('sim-sun-time-label').textContent=time;
  $('sim-sun-date').textContent=date?'Shot date · '+date.split('-').reverse().join('.'):'Set Shot date';
- if(date&&!sunManualTimezone){
-  const guess=new Date(date+'T12:00:00');
-  const offset=Math.round(-guess.getTimezoneOffset()/30)/2;
+ if(!sunManualTimezone){
+  const localDate=date?new Date(date+'T'+time):new Date();
+  const offset=Math.round(-localDate.getTimezoneOffset()/30)/2;
   timezone.value=String(offset);
  }
 }
