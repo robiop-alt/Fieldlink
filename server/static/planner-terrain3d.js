@@ -12,7 +12,7 @@ let activeFlightPlan=null;
 let overview=false,orbitBounds=null,buildingEpoch=0,visibleBuildingTiles=0;
 let currentImageryLayer=null,flightMarker=null,flightRadiusCircle=null;
 let splitMap=null,splitDrone=null,splitArrow=null,splitFov=null,splitMounts=[],splitNeedsFit=false;
-let sunSnapshot=null,cameraFocus=false,aimPreviewFrame=0;
+let sunSnapshot=null,duskAmount=0,cameraFocus=false,aimPreviewFrame=0;
 function heightRadiusVisible(){
  try{return localStorage.getItem('offset-planner-drone-radius-visible-v1')!=='off'}
  catch{return true}
@@ -507,35 +507,56 @@ function defaultSunControls(){
   timezone.value=String(offset);
  }
 }
-function applySun(){
+function applySun(forceAppearance=false){
  defaultSunControls();
  if(!viewer||viewer.isDestroyed()||!window.Cesium)return;
- const C=window.Cesium,active=$('sim-sun-toggle').checked,night=isNightPreview();
+ const C=window.Cesium,active=$('sim-sun-toggle').checked;
+ const manualNight=$('sim-night-preview').checked,autoDusk=$('sim-auto-dusk').checked;
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
- const date=active&&p&&!night?shotSunDate():null;
- if(!date||!Number.isFinite(date.getTime())){
-  viewer.shadows=false;viewer.scene.shadowMap.enabled=false;
-  viewer.scene.globe.enableLighting=false;
-  if(buildingTileset)buildingTileset.shadows=C.ShadowMode.DISABLED;
-  $('sim-sun-status').textContent=night?'Night preview · blue hour':
-   active&&p?'Set Shot date to preview sunlight':'Off · studio lighting';
-  const light=night?sunSnapshot?.nightLight:sunSnapshot?.light;
-  if(light)viewer.scene.light=light;
-  return;
+ const date=(active||autoDusk)&&p&&!manualNight?shotSunDate():null;
+ const solar=date&&Number.isFinite(date.getTime())?solarAngles(date,p[0],p[1]):null;
+ // Fade from sunset to nautical twilight. Use the shot's location and time.
+ const progress=autoDusk&&solar?Math.min(1,Math.max(0,-solar.elevation*deg/12)):0;
+ const amount=manualNight?1:progress*progress*(3-2*progress);
+ if(amount!==duskAmount||forceAppearance===true){
+  duskAmount=amount;
+  applyPreviewAppearance();
  }
- const solar=solarAngles(date,p[0],p[1]);
- const az=solar.azimuth,elev=solar.elevation;
- const h=Math.round(elev*deg),bearing=Math.round(az*deg);
- $('sim-sun-status').textContent='Sun '+h+'° high · '+bearing+'° bearing'+
-  (h<=0?' · below horizon':' · preview shadows');
- if(!sunSnapshot?.light)sunSnapshot={light:viewer.scene.light};
- const enu=C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(p[1],p[0]));
- const sunLocal=new C.Cartesian3(Math.sin(az)*Math.cos(elev),
-  Math.cos(az)*Math.cos(elev),Math.sin(elev));
- const fromSun=C.Matrix4.multiplyByPointAsVector(enu,sunLocal,new C.Cartesian3());
- const direction=C.Cartesian3.negate(C.Cartesian3.normalize(fromSun,fromSun),new C.Cartesian3());
- viewer.scene.light=new C.DirectionalLight({direction,intensity:h>0?1.3:.65});
- const shadows=h>0&&$('sim-quality').value!=='performance';
+ let light=sunSnapshot?.light;
+ let shadows=false,description='Off · studio lighting';
+ if(active&&solar){
+  const az=solar.azimuth,elev=solar.elevation;
+  const h=Math.round(elev*deg),bearing=Math.round(az*deg);
+  description='Sun '+h+'° high · '+bearing+'° bearing'+(h<=0?' · below horizon':' · preview shadows');
+  const enu=C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(p[1],p[0]));
+  const sunLocal=new C.Cartesian3(Math.sin(az)*Math.cos(elev),
+   Math.cos(az)*Math.cos(elev),Math.sin(elev));
+  const fromSun=C.Matrix4.multiplyByPointAsVector(enu,sunLocal,new C.Cartesian3());
+  const direction=C.Cartesian3.negate(C.Cartesian3.normalize(fromSun,fromSun),new C.Cartesian3());
+  light=new C.DirectionalLight({direction,intensity:h>0?1.3:.65});
+  shadows=h>0&&$('sim-quality').value!=='performance';
+ }else if(active&&p){
+  description='Set Shot date to preview sunlight';
+ }
+ if(manualNight)description='Night preview · blue hour';
+ else if(autoDusk){
+  if(!p)description='Add a waypoint for Auto dusk';
+  else if(!solar)description='Set Shot date to preview Auto dusk';
+  else if(amount>0)description=amount===1?'Auto dusk · night':'Auto dusk · fading to night';
+  else if(!active)description='Auto dusk · daylight';
+ }
+ const nightLight=sunSnapshot?.nightLight;
+ if(amount===1)light=nightLight;
+ else if(amount>0&&light&&nightLight){
+  const direction=C.Cartesian3.lerp(light.direction,nightLight.direction,amount,new C.Cartesian3());
+  light=new C.DirectionalLight({
+   direction:C.Cartesian3.normalize(direction,direction),
+   color:C.Color.lerp(light.color,nightLight.color,amount,new C.Color()),
+   intensity:light.intensity+(nightLight.intensity-light.intensity)*amount
+  });
+ }
+ if(light)viewer.scene.light=light;
+ $('sim-sun-status').textContent=description;
  viewer.shadows=shadows;
  viewer.scene.shadowMap.enabled=shadows;
  viewer.scene.globe.enableLighting=shadows;
@@ -730,19 +751,19 @@ function renderRoute(){
 const BUILDING_TILESET_URL='https://buildings.reearth.land/tileset.json';
 function configureBuildings(){
  if(!buildingTileset||!window.Cesium||!viewer?.scene.globe.show)return;
- const C=window.Cesium,choice=$('sim-building-style').value,night=isNightPreview();
+ const C=window.Cesium,choice=$('sim-building-style').value;
  // Add ambient sky illumination to dark façades. This is diffuse fill,
  // separate from the main directional source; do not flatten all shading.
  if(buildingTileset.imageBasedLighting){
-  buildingTileset.imageBasedLighting.imageBasedLightingFactor=new C.Cartesian2(night?1.2:2.5,night?.45:.8);
-  buildingTileset.imageBasedLighting.luminanceAtZenith=night?.4:.65;
+  buildingTileset.imageBasedLighting.imageBasedLightingFactor=new C.Cartesian2(2.5-1.3*duskAmount,.8-.35*duskAmount);
+  buildingTileset.imageBasedLighting.luminanceAtZenith=.65-.25*duskAmount;
  }
  // Many Re:Earth / Overture tiles do not expose per-feature `height`.
  // Height-dependent style conditions previously crashed Cesium rendering.
  // Use safe, consistent colors that preserve surface normal shading.
- const colors=night?{original:'#8fa5c5',natural:'#8793ae',contrast:'#748ba9'}:
-  {original:'#ffffff',natural:'#d4c8b7',contrast:'#a9b7ba'};
- const color=colors[choice]||colors.original;
+ const day={original:'#ffffff',natural:'#d4c8b7',contrast:'#a9b7ba'};
+ const night={original:'#8fa5c5',natural:'#8793ae',contrast:'#748ba9'};
+ const color=twilightColor(day[choice]||day.original,night[choice]||night.original).toCssHexString();
  buildingTileset.style=new C.Cesium3DTileStyle({color:"color('"+color+"')"});
 }
 function satelliteLayer(C){
@@ -774,7 +795,7 @@ function setImageryMode(){
   layers.add(next,0);
   if(currentImageryLayer&&layers.contains(currentImageryLayer))layers.remove(currentImageryLayer,true);
   currentImageryLayer=next;
-  applyPreviewAppearance();
+  applySun(true);
   $('sim-imagery-hint').textContent=satellite?'Satellite images provided by MapTiler.':'Street map selected.';
  }catch(error){
   console.warn('OFFSET imagery:',error);
@@ -799,27 +820,34 @@ async function switch3dSource(){
  }
  loadBuildings(at,epoch,true);
 }
-function isNightPreview(){return $('sim-night-preview').checked}
+function twilightColor(day,night){
+ const {Color}=window.Cesium;
+ return Color.lerp(Color.fromCssColorString(day),Color.fromCssColorString(night),duskAmount,new Color());
+}
 function applyPreviewAppearance(){
- if(!viewer||viewer.isDestroyed())return;
- const C=window.Cesium,scene=viewer.scene,night=isNightPreview();
- // The photorealistic mesh replaces the globe. Tint the tiles, keeping
- // waypoint entities and provider attribution independent of the lighting.
+ const C=window.Cesium,scene=viewer.scene;
+ // Tint the terrain and buildings independently of the waypoint entities.
  const google=!scene.globe.show;
- scene.backgroundColor=C.Color.fromCssColorString(night?'#172841':'#a8cfe5');
+ scene.backgroundColor=twilightColor('#a8cfe5','#172841');
  if(scene.skyBox)scene.skyBox.show=false;
- if(scene.skyAtmosphere)scene.skyAtmosphere.show=!google&&!night;
+ if(scene.skyAtmosphere){
+  scene.skyAtmosphere.show=!google&&duskAmount<1;
+  scene.skyAtmosphere.brightnessShift=-duskAmount;
+  scene.skyAtmosphere.saturationShift=-.4*duskAmount;
+ }
  if(scene.sun)scene.sun.show=false;
  if(scene.moon)scene.moon.show=false;
  if(currentImageryLayer){
-  currentImageryLayer.brightness=night?.42:1;
-  currentImageryLayer.saturation=night?.6:1;
+  currentImageryLayer.brightness=1-.58*duskAmount;
+  currentImageryLayer.saturation=1-.4*duskAmount;
  }
  if(buildingTileset){
-  if(google)buildingTileset.style=night?new C.Cesium3DTileStyle({color:"color('#6d88b2')"}):undefined;
-  else configureBuildings();
+  if(!google)configureBuildings();
+  else if(duskAmount>0){
+   const tint=twilightColor('#ffffff','#6d88b2').toCssHexString();
+   buildingTileset.style=new C.Cesium3DTileStyle({color:"color('"+tint+"')"});
+  }else buildingTileset.style=undefined;
  }
- applySun();
 }
 function buildingStatus(message){
  const node=$('sim-building-status');if(node)node.textContent=message;
@@ -845,7 +873,7 @@ async function loadBuildings(point,run,force=false){
  if(force)discardBuildingTileset();
  const request=++buildingEpoch;
  viewer.scene.globe.show=true;
- applyPreviewAppearance();
+ applySun(true);
  buildingStatus(google?'Connecting Google Photorealistic 3D Tiles…':'Connecting Re:Earth buildings…');
  try{
   const C=window.Cesium;
@@ -867,7 +895,7 @@ async function loadBuildings(point,run,force=false){
   applyQuality();
   // The Google mesh contains its own terrain and textures.
   viewer.scene.globe.show=!google;
-  applyPreviewAppearance();
+  applySun(true);
   buildingStatus(google?'Google 3D connected · streaming photo tiles…':'Re:Earth connected · loading buildings…');
   tileset.tileVisible.addEventListener(()=>{
    if(request!==buildingEpoch||!enabled)return;
@@ -887,7 +915,7 @@ async function loadBuildings(point,run,force=false){
   buildingStatus(google?'Google 3D unavailable · check token and asset':'Re:Earth buildings unavailable · Reload');
   if(google){
    viewer.scene.globe.show=true;
-   applyPreviewAppearance();
+   applySun(true);
    $('sim-3d-source').value='reearth';
    showGoogleControls();
    loadBuildings(point,run,true);
@@ -1223,7 +1251,7 @@ async function initialise(run){
  overlay('');
  renderRoute();showCamera();
  document.dispatchEvent(new Event('offset:sim-ready'));
- applySplitLayout();applyPreviewAppearance();
+ applySplitLayout();applySun(true);
  sampleRouteTerrain(run);
  status('3D camera follows each waypoint camera cone · sampling terrain heights.');
  loadBuildings(route(core()?.getShot())[core()?.getActiveWaypoint()]||route(core()?.getShot())[0],run);
@@ -1237,7 +1265,7 @@ function destroy(){
  if(dragHandler){dragHandler.destroy();dragHandler=null}
  if(viewer){viewer.destroy();viewer=null}
  lastCameraHorizontalFov=null;orbitBounds=null;
- clearSplitMap();sunSnapshot=null;
+ clearSplitMap();sunSnapshot=null;duskAmount=0;
  currentImageryLayer=null;flightMarker=null;flightRadiusCircle=null;
  activeDrag=null;
 }
@@ -1466,7 +1494,8 @@ $('sim-layout').addEventListener('change',()=>{
  applySplitLayout();
 });
 $('sim-sun-toggle').addEventListener('change',applySun);
-$('sim-night-preview').addEventListener('change',applyPreviewAppearance);
+$('sim-night-preview').addEventListener('change',applySun);
+$('sim-auto-dusk').addEventListener('change',applySun);
 $('sim-sun-time').addEventListener('input',()=>{
  const minutes=Number($('sim-sun-time').value);
  const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
