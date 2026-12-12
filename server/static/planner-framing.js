@@ -27,9 +27,10 @@
   const w=Math.min(width,height*ratio),h=w/ratio;
   return {x:x+(width-w)/2,y:y+(height-h)/2,width:w,height:h};
  }
+ function sensorGate(box,format){return fit(box,formats[format].ratio)}
  function projectionFov(horizontal,box,format){
   const aspect=box.width/box.height;
-  const gate=fit(box,formats[format].ratio);
+  const gate=sensorGate(box,format);
   const tangent=Math.tan(horizontal/2)*box.width/gate.width;
   return 2*Math.atan(tangent/Math.min(1,aspect));
  }
@@ -41,7 +42,7 @@
   ctx.fillRect(inner.x+inner.width,inner.y,outer.x+outer.width-inner.x-inner.width,inner.height);
  }
  function draw(ctx,box,state,withGuides,scale=1){
-  const gate=fit(box,formats[state.format].ratio);
+  const gate=sensorGate(box,state.format);
   shadeOutside(ctx,box,gate,'#000');
   if(!withGuides)return;
   const frame=state.ratio?fit(gate,ratios[state.ratio]):gate;
@@ -115,7 +116,7 @@
   document.addEventListener(name,sync);
  }
  new ResizeObserver(render).observe(overlay);
- window.OFFSETPlannerFraming={settings,lensFov,projectionFov,draw,render,
+ window.OFFSETPlannerFraming={settings,lensFov,projectionFov,draw,render,fit,sensorGate,
   formatLabel:shot=>formats[settings(shot).format].label};
  sync();
 })();

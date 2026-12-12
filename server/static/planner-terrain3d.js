@@ -660,6 +660,7 @@ function frameOrbitOverview(){
  // Keep the framed pose and return to normal, terrain-aware navigation.
  camera.lookAtTransform(C.Matrix4.IDENTITY);
  window.OFFSETPlannerFraming?.render();
+ window.OFFSETPlannerReference?.refresh();
 }
 function showCamera(){
  const s=core()?.getShot(),points=route(s);if(!viewer||!points.length)return;
@@ -1014,7 +1015,7 @@ function play(){
  const plan=flightData();
  if(plan.points.length<2||plan.total<=0){status('Add two different waypoints to play a camera flight.');return}
  if(playElapsed>=plan.total)playElapsed=0;
- if(overview){overview=false;$('sim-view').value='camera'}
+ if(overview){overview=false;$('sim-view').value='camera';window.OFFSETPlannerReference?.refresh()}
  activeFlightPlan=plan;
  playing=true;lastTime=0;frameInterval=16;clearTimeout(stillQualityTimer);cameraMoving=true;applyQuality();updatePlayButton();
  function frame(now){
@@ -1041,7 +1042,7 @@ function play(){
 function scrubFlight(value){
  const plan=flightData();
  if(!viewer||plan.total<=0)return;
- if(overview){overview=false;$('sim-view').value='camera'}
+ if(overview){overview=false;$('sim-view').value='camera';window.OFFSETPlannerReference?.refresh()}
  if(!playing){if(!cameraMoving){cameraMoving=true;applyQuality()}queueStillQuality()}
  playElapsed=plan.total*Math.max(0,Math.min(1000,Number(value)||0))/1000;
  lastTime=0;
@@ -1434,6 +1435,7 @@ $('sim-reset').addEventListener('click',resetCamera);
 $('sim-view').addEventListener('change',event=>{
  stop();overview=event.target.value==='overview';showCamera();
  status(overview?'Orbit overview · framing the whole route':'Drone camera: view from the selected waypoint.');
+ window.OFFSETPlannerReference?.refresh();
 });
 $('sim-edit').addEventListener('change',event=>{
  if(!viewer)return;

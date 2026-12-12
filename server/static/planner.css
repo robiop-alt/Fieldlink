@@ -2025,3 +2025,18 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
  .offset-planner .sim-framing-menu{position:static}
  .offset-planner .sim-framing-options{right:0}
 }
+
+#sim-reference-overlay{
+ position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;visibility:hidden;
+}
+.offset-planner .sim-reference-options{
+ width:min(270px,calc(100vw - 32px));max-height:55vh;overflow:auto;overscroll-behavior:contain;
+}
+.offset-planner .sim-reference-options input:is([type=file],[type=range]){
+ width:100%;min-width:0;margin:0;padding:0;min-height:30px;
+}
+.offset-planner .sim-reference-options input[type=file]{font-size:10px}
+.offset-planner .sim-reference-options button{min-height:32px;font-size:11px}
+.offset-planner #sim-ref-status{margin:5px 0;color:#c2d3c9;font-size:11px;overflow-wrap:anywhere}
+.offset-planner #sim-ref-transport:not([hidden]){display:flex;align-items:center;gap:8px}
+.offset-planner #sim-ref-transport button{flex-shrink:0}

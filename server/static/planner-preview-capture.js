@@ -93,6 +93,7 @@ function drawFrame(state){
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
  const box={x:(canvas.width-width)/2,y:(canvas.height-height)/2,width,height};
  ctx.drawImage(source,box.x,box.y,width,height);
+ state.reference?.draw(ctx,box);
  if(state.framing)window.OFFSETPlannerFraming.draw(ctx,box,state.framing,state.framing.record,2);
  // Small camera metadata is burned into the video, independent of the UI HUD.
  const label=metadataLabel(bridge()?.telemetry?.());
@@ -114,6 +115,7 @@ function drawFrame(state){
 }
 function cleanup(state){
  clearTimeout(state.timer);state.removeRender?.();state.removeRender=null;
+ state.reference?.stop();state.reference=null;
  state.stream?.getTracks().forEach(track=>track.stop());
 }
 function finish(note=''){
@@ -141,7 +143,7 @@ async function record(){
  const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
-  api.prepare();session=state;panel.classList.add('sim-recording');enterClean();
+  api.prepare();state.reference=window.OFFSETPlannerReference?.beginRecording();session=state;panel.classList.add('sim-recording');enterClean();
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(session!==state)return;
   fitRecordingView();api.prepare();
@@ -161,7 +163,7 @@ async function record(){
    try{
     drawFrame(state);state.frames++;
     if(state.recorder.state==='inactive'&&!state.started){
-     state.started=true;clearTimeout(state.timer);state.recorder.start(1000);api.play();
+     state.started=true;clearTimeout(state.timer);state.recorder.start(1000);state.reference?.start();api.play();
      state.timer=setTimeout(()=>finish('Recording stopped after five minutes. The video contains a partial shot.'),300000);
     }
    }catch(error){

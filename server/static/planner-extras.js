@@ -235,10 +235,11 @@ $('reference-file').addEventListener('change',async e=>{
  try{
   const image=await compressedReference(file);
   ref.referenceImage=image;saved();referenceDisplay();
+  document.dispatchEvent(new Event('offset:reference-image-changed'));
  }catch(err){alert(err.message||'Could not add reference image')}
  finally{button.disabled=false;button.textContent='+ Image'}
 });
-$('reference-remove').addEventListener('click',()=>{const s=shot();if(!s)return;s.referenceImage='';referenceDisplay();saved()});
+$('reference-remove').addEventListener('click',()=>{const s=shot();if(!s)return;s.referenceImage='';referenceDisplay();saved();document.dispatchEvent(new Event('offset:reference-image-changed'))});
 // Date changes can precede the shot editor's model sync on iOS.
 function refreshSunAfterDate(){const s=shot();if(s)s.date=$('shot-date').value;sunDisplay()}
 $('shot-date').addEventListener('input',refreshSunAfterDate);
