@@ -118,7 +118,6 @@
  new ResizeObserver(render).observe(overlay);
  window.OFFSETPlannerFraming={settings,lensFov,projectionFov,draw,render,fit,sensorGate,
   sensorWidth:shot=>formats[settings(shot).format].width,
-  frameRatio:shot=>ratios[settings(shot).ratio],
   formatLabel:shot=>formats[settings(shot).format].label};
  sync();
 })();

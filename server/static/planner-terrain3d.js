@@ -537,8 +537,11 @@ function applySun(forceAppearance=false){
  const solar=date&&Number.isFinite(date.getTime())?solarAngles(date,p[0],p[1]):null;
  const elevation=solar?.elevation*deg;
  const daylight=elevation>sunsetElevation;
- const progress=autoDusk&&solar?Math.min(1,Math.max(0,(sunsetElevation-elevation)/(sunsetElevation-nightElevation))):0;
- const amount=progress*progress*(3-2*progress);
+ // Start dimming in golden hour. Twilight loses light faster near sunset
+ // than near the end of astronomical twilight.
+ const goldenHourElevation=6;
+ const daylightRemaining=Math.min(1,Math.max(0,(elevation-nightElevation)/(goldenHourElevation-nightElevation)));
+ const amount=autoDusk&&solar?1-daylightRemaining**2.2:0;
  if(amount!==duskAmount||forceAppearance===true){
   duskAmount=amount;
   applyPreviewAppearance();
@@ -562,7 +565,7 @@ function applySun(forceAppearance=false){
  if(autoDusk){
   if(!p)description='Add a waypoint for Auto dusk';
   else if(!solar)description='Set Shot date to preview Auto dusk';
-  else if(!daylight||!active)description='Auto dusk · '+solarPhase(elevation);
+  else if(!daylight||!active||amount>0)description='Auto dusk · '+(daylight&&amount>0?'low sun':solarPhase(elevation));
  }
  const nightLight=sunSnapshot?.nightLight;
  if(amount===1)light=nightLight;
@@ -1519,7 +1522,7 @@ $('sim-layout').addEventListener('change',()=>{
  }
  applySplitLayout();
 });
-for(const id of ['sun-path','sun-frame'])$(id).addEventListener('change',applySun);
+$('sun-path').addEventListener('change',applySun);
 $('sim-sun-toggle').addEventListener('change',applySun);
 $('sim-auto-dusk').addEventListener('change',applySun);
 $('sim-sun-time').addEventListener('input',()=>{

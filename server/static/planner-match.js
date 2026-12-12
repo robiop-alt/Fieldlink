@@ -26,14 +26,40 @@
   if(z<=0.001)return null;
   return {x:w/2+focal*c*Math.sin(a)/z,y:h/2-focal*(u*Math.cos(pitch)-f*Math.sin(pitch))/z};
  }
+ // Active image widths from ARRI's camera specifications. The first mode is Open Gate.
+ const cameraFormats={
+  alexa35:[
+   ['4.6K 3:2 Open Gate',27.99],['4.6K 16:9',27.99],['4K 16:9 / 2:1',24.88],
+   ['3.8K 16:9',23.33],['3.3K 6:5',20.22],['3K 1:1',18.66],
+   ['2.7K 8:9',16.72],['2K 16:9 S16',12.44]
+  ],
+  mini:[
+   ['3.4K Open Gate',28.25],['3.2K / UHD (ProRes)',26.40],
+   ['2.8K 16:9 / 4:3 (ARRIRAW)',23.76],['2.8K 4:3 (ProRes)',23.76],
+   ['2K (ProRes)',23.66]
+  ],
+  'mini-lf':[
+   ['4.5K LF 3:2 Open Gate',36.70],['4.5K LF 2.39:1',36.70],
+   ['4.3K LF 16:9',35.64],['3.8K LF 16:9',31.68],['2.8K LF 1:1',23.76],
+   ['3.4K S35 3:2',28.25],['3.2K S35 16:9',26.40],['2.8K S35 4:3 / 16:9',23.76]
+  ]
+ };
  const menu=$('camera-match'),apply=$('match-apply'),result=$('match-result');
- const inputs=['width','lens','height','tilt'].map(k=>$('match-'+k));
+ const camera=$('match-camera'),recordingFormat=$('match-format');
+ const inputs=['lens','height','tilt'].map(k=>$('match-'+k));
+ function loadFormats(){
+  const formats=cameraFormats[camera.value];
+  recordingFormat.replaceChildren(new Option('Unknown · assume Open Gate',''));
+  for(const [name,width] of formats)recordingFormat.add(new Option(name,String(width)));
+  suggest();
+ }
  function suggest(){
   const shot=core()?.getShot(),i=core()?.getActiveWaypoint();
   apply.disabled=true;
   if(!shot?.waypointCones?.[i]){result.textContent='Select a waypoint first';return}
-  if(inputs.some(el=>!el.validity.valid)){result.textContent='Check dimensions, height (0–200 m) and tilt (−85° to 35°)';return}
-  const [width,lens,height,tilt]=inputs.map(el=>el.valueAsNumber);
+  if(inputs.some(el=>!el.validity.valid)){result.textContent='Check focal length, height (0–200 m) and tilt (−85° to 35°)';return}
+  const [lens,height,tilt]=inputs.map(el=>el.valueAsNumber);
+  const width=Number(recordingFormat.value)||cameraFormats[camera.value][0][1];
   const m=match(width,lens,framing.sensorWidth(shot));
   result.textContent='Horizontal FOV '+m.ref.toFixed(1)+'° · X9 '+framing.formatLabel(shot)+' equivalent '+m.ideal.toFixed(1)+' mm. Nearest '+m.nearest+' mm ('+(m.error>0?'+':'')+m.error.toFixed(1)+'°). Lens replaces FOV on all waypoints.';
   apply.textContent='Apply lens to shot + height & tilt to WP '+(i+1);
@@ -43,18 +69,20 @@
  function reset(){
   if(!menu.open)return;
   const shot=core()?.getShot(),wp=shot?.waypointCones?.[core()?.getActiveWaypoint()];
-  inputs[2].value=wp?.altitudeAGL??30;
-  inputs[3].value=wp?.tilt??shot?.simPitch??-10;
+  inputs[1].value=wp?.altitudeAGL??30;
+  inputs[2].value=wp?.tilt??shot?.simPitch??-10;
   suggest();
  }
  for(const el of document.querySelectorAll('.sim-framing-menu')){
   el.addEventListener('toggle',()=>{
    if(!el.open)return;
    for(const other of document.querySelectorAll('.sim-framing-menu'))if(other!==el)other.open=false;
-   if(el===menu)reset();
   });
  }
+ menu.addEventListener('toggle',reset);
+ camera.addEventListener('change',loadFormats);
  menu.addEventListener('input',suggest);
+ loadFormats();
  for(const event of ['offset:waypoint-selected','offset:shot-rendered'])document.addEventListener(event,reset);
  apply.onclick=()=>{
   const choice=suggest();if(!choice)return;
@@ -66,12 +94,12 @@
   }
   core().setActiveWaypoint(i);menu.open=false;
  };
- const canvas=$('sun-guide'),windows=$('light-windows'),path=$('sun-path'),warn=$('sun-frame');
+ const canvas=$('sun-guide'),windows=$('light-windows'),path=$('sun-path');
  const panel=canvas.closest('.shot-preview-panel');
  let dayKey='',points=[],current=null,last='';
  function update(date,p,angles,lighting){
   current=null;last='';canvas.hidden=true;
-  windows.hidden=!(lighting||path.checked||warn.checked);
+  windows.hidden=!(lighting||path.checked);
   if(windows.hidden)return;
   if(!date||!Number.isFinite(+date)){
    dayKey='';windows.textContent=p?'Set Shot date for sun times':'Add a waypoint for sun times';return;
@@ -93,47 +121,40 @@
   window.OFFSETPlannerPresentation?.viewer()?.scene.requestRender();
  }
  function draw(scene){
-  if(!current||!(path.checked||warn.checked)||$('sim-view').value==='overview'||panel.matches('.sim-clean,.sim-recording')){
+  if(!current||!path.checked||$('sim-view').value==='overview'||panel.matches('.sim-clean,.sim-recording')){
    canvas.hidden=true;last='';return;
   }
   const w=scene.canvas.clientWidth,h=scene.canvas.clientHeight;
   if(!w||!h)return;
   const {heading,pitch,frustum}=scene.camera;
-  const shot=core().getShot(),format=framing.settings(shot).format,ratio=framing.frameRatio(shot);
-  const key=[w,h,heading,pitch,frustum.fovy,format,ratio].join('/');
+  const format=framing.settings(core().getShot()).format;
+  const key=[w,h,heading,pitch,frustum.fovy,format].join('/');
   if(key===last)return;
   last=key;canvas.hidden=false;
   const scale=Math.min(2,window.devicePixelRatio||1);
   canvas.width=w*scale;canvas.height=h*scale;
   const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
   const gate=framing.sensorGate({width:w,height:h},format);
-  const frame=ratio?framing.fit(gate,ratio):gate;
   const focal=h/(2*Math.tan(frustum.fovy/2));
   const xy=s=>s.elevation*deg>=-50/60?project(s,heading,pitch,focal,w,h):null;
   const pos=xy(current);
   ctx.beginPath();ctx.rect(gate.x,gate.y,gate.width,gate.height);ctx.clip();
   ctx.font='bold 12px system-ui';ctx.shadowColor='#000';ctx.shadowBlur=4;
-  if(path.checked){
-   ctx.strokeStyle=ctx.fillStyle='#ffc65a';ctx.lineWidth=2;ctx.beginPath();
-   let prev=null;
-   for(let m=0;m<points.length;m+=2){
-    const v=xy(points[m]);
-    if(v){
-     if(prev)ctx.lineTo(v.x,v.y);else ctx.moveTo(v.x,v.y);
-     if(m%60===0&&m<1440){
-      ctx.fillRect(v.x-2,v.y-2,4,4);ctx.fillText(String(m/60).padStart(2,'0')+':00',v.x+4,v.y-6);
-     }
+  ctx.strokeStyle=ctx.fillStyle='#ffc65a';ctx.lineWidth=2;ctx.beginPath();
+  let prev=null;
+  for(let m=0;m<points.length;m+=2){
+   const v=xy(points[m]);
+   if(v){
+    if(prev)ctx.lineTo(v.x,v.y);else ctx.moveTo(v.x,v.y);
+    if(m%60===0&&m<1440){
+     ctx.fillRect(v.x-2,v.y-2,4,4);ctx.fillText(String(m/60).padStart(2,'0')+':00',v.x+4,v.y-6);
     }
-    prev=v;
    }
-   ctx.stroke();
+   prev=v;
   }
+  ctx.stroke();
   if(pos){
    ctx.fillStyle='#ffda72';ctx.beginPath();ctx.arc(pos.x,pos.y,7,0,2*Math.PI);ctx.fill();
-   if(warn.checked&&pos.x>=frame.x&&pos.x<=frame.x+frame.width&&pos.y>=frame.y&&pos.y<=frame.y+frame.height){
-    ctx.fillStyle='#181305e6';ctx.fillRect(frame.x+6,frame.y+6,102,25);
-    ctx.fillStyle='#ffda72';ctx.fillText('Sun in frame',frame.x+14,frame.y+23);
-   }
   }
  }
  window.OFFSETMatch={update,draw};

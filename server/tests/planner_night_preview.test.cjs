@@ -118,20 +118,28 @@ test('both previews expose only an unchecked Auto dusk toggle next to Sun & shad
 });
 
 
-test('Auto dusk fades after sunset, is independent of solar shadows, and can be switched off', () => {
+test('Auto dusk visibly darkens through golden and blue hour and continues to night', () => {
   const { ctx, nodes, scene, currentImageryLayer, nightLight, dayLight } = setup(false);
   nodes['sim-sun-toggle'].checked = false;
   nodes['sim-auto-dusk'].checked = true;
-  ctx.elevation = Math.PI / 180;
+  ctx.elevation = 6 * Math.PI / 180;
   ctx.applySun(true);
   assert.equal(ctx.duskAmount, 0);
   assert.equal(currentImageryLayer.brightness, 1);
   assert.equal(scene.light, dayLight);
 
-  ctx.elevation = (-50 / 60 - 18) / 2 * Math.PI / 180;
+  const brightness = [3, -4, -5, -6].map(elevation => {
+    ctx.elevation = elevation * Math.PI / 180;
+    ctx.applySun();
+    return currentImageryLayer.brightness;
+  });
+  assert.ok(brightness[0] < .9);
+  for (let i = 1; i < brightness.length; i++) {
+    assert.ok(brightness[i - 1] - brightness[i] > .02);
+  }
+  ctx.elevation = -9 * Math.PI / 180;
   ctx.applySun();
-  assert.ok(Math.abs(ctx.duskAmount - .5) < 1e-10);
-  assert.ok(Math.abs(currentImageryLayer.brightness - .71) < 1e-10);
+  assert.ok(currentImageryLayer.brightness < brightness.at(-1));
   assert.match(nodes['sim-sun-status'].textContent, /nautical twilight/);
 
   ctx.elevation = -15 * Math.PI / 180;

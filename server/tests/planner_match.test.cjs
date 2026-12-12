@@ -30,6 +30,8 @@ test('both previews defer Match Camera after framing and before terrain',()=>{
  for(const file of ['planner.html','planner-studio.html']){
   const html=read(file);
   assert.match(html,/planner-framing\.js[^>]* defer>[\s\S]*planner-match\.js[^>]* defer>[\s\S]*planner-terrain3d\.js/);
-  for(const id of ['camera-match','sun-guide','sun-path','sun-frame','light-windows'])assert.ok(html.includes('id="'+id+'"'));
+  assert.doesNotMatch(html,/id="(?:sun-frame|match-width)"/);
+  assert.match(html,/sim-reference-menu">[\s\S]*?<details id="camera-match">/);
+  for(const id of ['camera-match','sun-guide','sun-path','light-windows','match-camera','match-format'])assert.ok(html.includes('id="'+id+'"'));
  }
 });
