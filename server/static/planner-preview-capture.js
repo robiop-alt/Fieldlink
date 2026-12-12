@@ -213,6 +213,20 @@ controls.addEventListener('click',reveal);
 controls.addEventListener('focusin',reveal);
 controls.addEventListener('focusout',reveal);
 
+function playbackShortcut(event){
+ if(event.key!==' '&&event.code!=='Space')return;
+ if(event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ if(session||view.hidden||!bridge()?.viewer()||document.querySelector('dialog[open]'))return;
+ const target=event.target;
+ if(target.isContentEditable)return;
+ const playButton=$('sim-play');
+ const playbackTarget=target===seek||target===playButton||(clean&&target===cleanButton);
+ if(!playbackTarget&&target.closest('input,textarea,select,button,summary,a[href],video,audio,[role="button"],[role="textbox"]'))return;
+ if(seek.disabled||playButton.disabled)return;
+ event.preventDefault();
+ if(!event.repeat)playButton.click();
+}
+document.addEventListener('keydown',playbackShortcut);
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&clean){event.preventDefault();event.stopImmediatePropagation();if(session)finish();else leaveClean()}},true);
 document.addEventListener('offset:sim-stopped',()=>{if(session?.started)finish()});
 document.addEventListener('offset:sim-destroying',()=>{if(session){session.note='Preview closed. The video contains a partial shot.';finish()}leaveClean()});
