@@ -2037,3 +2037,11 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 .offset-planner #sim-ref-status{margin:5px 0;color:#c2d3c9;font-size:11px;overflow-wrap:anywhere}
 .offset-planner #sim-ref-transport:not([hidden]){display:flex;align-items:center;gap:8px}
 .offset-planner #sim-ref-transport button{flex-shrink:0}
+
+#sun-guide{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;z-index:2}
+#sun-guide[hidden],#light-windows[hidden]{display:none!important}
+#light-windows{flex:1 0 100%;font-size:11px;color:#a6bcaf;line-height:1.65;font-variant-numeric:tabular-nums}
+.offset-planner .camera-match-options{width:300px;max-height:55vh;overflow:auto;overscroll-behavior:contain}
+.offset-planner .camera-match-options input{min-width:0;width:100%;font-size:14px;padding:4px}
+#match-result{display:block;margin:7px 0;font-size:12px;line-height:1.5;color:#ffda90}
+#match-apply{white-space:normal;width:100%;font-size:12px}

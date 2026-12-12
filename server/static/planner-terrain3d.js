@@ -532,7 +532,8 @@ function applySun(forceAppearance=false){
  const C=window.Cesium,active=$('sim-sun-toggle').checked;
  const autoDusk=$('sim-auto-dusk').checked;
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
- const date=(active||autoDusk)&&p?shotSunDate():null;
+ const date=p?shotSunDate():null;
+ window.OFFSETMatch?.update(date,p,solarAngles,active||autoDusk);
  const solar=date&&Number.isFinite(date.getTime())?solarAngles(date,p[0],p[1]):null;
  const elevation=solar?.elevation*deg;
  const daylight=elevation>sunsetElevation;
@@ -614,6 +615,7 @@ function installCameraNavigation(scene){
   if(event.buttons||event.pointerType==='touch')startNavigation();
  },{passive:true,capture:true});
  scene.preRender.addEventListener(()=>{
+  window.OFFSETMatch?.draw(scene);
   if(controller.enableCollisionDetection&&controller.enableInputs&&!playing)keepCameraAboveGround(scene);
  });
 }
@@ -1517,6 +1519,7 @@ $('sim-layout').addEventListener('change',()=>{
  }
  applySplitLayout();
 });
+for(const id of ['sun-path','sun-frame'])$(id).addEventListener('change',applySun);
 $('sim-sun-toggle').addEventListener('change',applySun);
 $('sim-auto-dusk').addEventListener('change',applySun);
 $('sim-sun-time').addEventListener('input',()=>{
