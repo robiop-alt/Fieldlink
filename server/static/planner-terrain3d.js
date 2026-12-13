@@ -311,12 +311,13 @@ function applyQuality(){
  if(!viewer||viewer.isDestroyed())return;
  const setting=$('sim-quality')?.value||'auto',profile=deviceQualityProfile();
  const moving=playing||cameraMoving,performanceMode=setting==='performance';
+ const navigating=cameraMoving&&!playing&&setting==='auto';
  const base=performanceMode?.68:setting==='quality'?(moving?1.1:1.3):(moving?profile.moving:profile.still);
  const penalty=setting==='auto'&&moving?adaptivePenalty:0;
  const canvas=viewer.scene.canvas;
  const pixelCap=Math.sqrt(profile.pixels/Math.max(1,canvas.clientWidth*canvas.clientHeight));
  viewer.useBrowserRecommendedResolution=true;
- viewer.resolutionScale=Math.min(pixelCap,Math.max(.64,base-penalty));
+ viewer.resolutionScale=Math.min(pixelCap,Math.max(.64,base-penalty-(navigating ? .12 : 0)));
  const error=performanceMode?27:setting==='quality'?(moving?10:7):(moving?profile.movingError+Math.round(penalty*35):profile.stillError);
  if(buildingTileset){
   buildingTileset.maximumScreenSpaceError=error;
@@ -328,7 +329,7 @@ function applyQuality(){
   buildingTileset.cullRequestsWhileMoving=true;
  }
  const scene=viewer.scene;
- const samples=performanceMode?1:moving?2:4;
+ const samples=(performanceMode||navigating)?1:moving?2:4;
  if(scene.msaaSupported)scene.msaaSamples=samples;
  const fxaa=scene.postProcessStages?.fxaa;
  if(fxaa)fxaa.enabled=!scene.msaaSupported||samples===1;
@@ -770,12 +771,12 @@ function limitNavigation(scene,previous,input){
  const baseSpeed=Math.min(240,Math.max(20,agl*2.4));
  const speed=free?(baseSpeed+Math.min(540,Math.max(75,agl*6)))/2:baseSpeed;
  const horizontal=Math.hypot(dx*Math.cos(previous.latitude)*6378137,dy*6378137);
- const gain=free?1+.5*Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
- const vertical=distance>0?Math.min(1,speed*dt/distance):1;
- // Add horizontal travel only for pans, tapering to native precision at low speed.
+ // Cesium keeps the picked ground point under the finger. Increasing the
+ // resulting displacement makes it reverse direction on the next frame.
+ // Raise only the pan ceiling and never move beyond the native camera pose.
  const pan=free&&!scene.screenSpaceCameraController._offsetZoom&&horizontal>Math.abs(dz)&&angle<.01;
- const boost=pan?1+.4*Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
- const move=distance>0?boost*Math.min(gain,speed*dt/distance):1;
+ const vertical=distance>0?Math.min(1,speed*dt/distance):1;
+ const move=pan?Math.min(1,1.4*speed*dt/distance):vertical;
  const turn=angle>0?Math.min(1,(free?4.1:3.2)*dt/angle):1;
  if(move===1&&vertical===1&&turn===1)return;
  camera.setView({
@@ -1336,8 +1337,10 @@ async function initialise(run){
  currentImageryLayer=layer;
  adaptivePenalty=0;cameraMoving=false;
  viewer.camera.moveStart.addEventListener(()=>{
-  if(playing||cameraMoving)return;
-  clearTimeout(stillQualityTimer);cameraMoving=true;applyQuality();
+  if(playing)return;
+  clearTimeout(stillQualityTimer);
+  if(cameraMoving)return;
+  cameraMoving=true;applyQuality();
  });
  viewer.camera.moveEnd.addEventListener(()=>{if(!playing)queueStillQuality()});
  applyQuality();
