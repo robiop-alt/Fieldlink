@@ -722,16 +722,17 @@ function installCameraNavigation(scene){
  controller.zoomFactor=3.75;
  controller.minimumZoomDistance=1;
  controller.enableCollisionDetection=false;
- const startNavigation=()=>{
+ const startNavigation=event=>{
   if(playing||!controller.enableInputs)return;
   controller._offsetInput=true;
+  if(event?.type==='wheel'||event?.touches?.length>1||event?.buttons===2)controller._offsetZoom=true;
   if(!controller.enableCollisionDetection)controller._offsetPose=navigationPose(scene.camera);
   controller.enableCollisionDetection=true;
  };
  scene.canvas.addEventListener('wheel',startNavigation,{passive:true,capture:true});
  scene.canvas.addEventListener('touchmove',startNavigation,{passive:true,capture:true});
  scene.canvas.addEventListener('pointermove',event=>{
-  if(event.buttons||event.pointerType==='touch')startNavigation();
+  if(event.buttons||event.pointerType==='touch')startNavigation(event);
  },{passive:true,capture:true});
  scene.preRender.addEventListener(()=>{
   if(controller.enableCollisionDetection&&controller.enableInputs&&!playing){
@@ -740,6 +741,7 @@ function installCameraNavigation(scene){
    controller._offsetPose=navigationPose(scene.camera);
   }else controller._offsetPose=null;
   controller._offsetInput=false;
+  controller._offsetZoom=false;
   window.OFFSETMatch?.draw(scene);
  });
 }
@@ -769,12 +771,16 @@ function limitNavigation(scene,previous,input){
  const speed=free?(baseSpeed+Math.min(540,Math.max(75,agl*6)))/2:baseSpeed;
  const horizontal=Math.hypot(dx*Math.cos(previous.latitude)*6378137,dy*6378137);
  const gain=free?1+.5*Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
- const move=distance>0?Math.min(gain,speed*dt/distance):1;
+ const vertical=distance>0?Math.min(1,speed*dt/distance):1;
+ // Add horizontal travel only for pans, tapering to native precision at low speed.
+ const pan=free&&!scene.screenSpaceCameraController._offsetZoom&&horizontal>Math.abs(dz)&&angle<.01;
+ const boost=pan?1+.4*Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
+ const move=distance>0?boost*Math.min(gain,speed*dt/distance):1;
  const turn=angle>0?Math.min(1,(free?4.1:3.2)*dt/angle):1;
- if(move===1&&turn===1)return;
+ if(move===1&&vertical===1&&turn===1)return;
  camera.setView({
   destination:window.Cesium.Cartesian3.fromRadians(previous.longitude+dx*move,
-   previous.latitude+dy*move,previous.height+dz*Math.min(1,move)),
+   previous.latitude+dy*move,previous.height+dz*vertical),
   orientation:{heading:previous.heading+dh*turn,pitch:previous.pitch+dp*turn,roll:previous.roll+dr*turn}
  });
 }
