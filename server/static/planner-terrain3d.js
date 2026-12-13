@@ -718,8 +718,8 @@ function installCameraNavigation(scene){
  controller.inertiaSpin=0;
  controller.inertiaTranslate=0;
  controller.inertiaZoom=0;
- controller.maximumMovementRatio=.085;
- controller.zoomFactor=4.5;
+ controller.maximumMovementRatio=.0605;
+ controller.zoomFactor=3.75;
  controller.minimumZoomDistance=1;
  controller.enableCollisionDetection=false;
  const startNavigation=()=>{
@@ -765,11 +765,12 @@ function limitNavigation(scene,previous,input){
  // Only accelerate deliberate free-camera gestures. Keep the original
  // limit for distant picks, orbit navigation and collision corrections.
  const free=input&&typeof overview!=='undefined'&&!overview&&distance<100&&angle<.7;
- const speed=free?Math.min(540,Math.max(75,agl*6)):Math.min(240,Math.max(20,agl*2.4));
+ const baseSpeed=Math.min(240,Math.max(20,agl*2.4));
+ const speed=free?(baseSpeed+Math.min(540,Math.max(75,agl*6)))/2:baseSpeed;
  const horizontal=Math.hypot(dx*Math.cos(previous.latitude)*6378137,dy*6378137);
- const gain=free?1+Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
+ const gain=free?1+.5*Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
  const move=distance>0?Math.min(gain,speed*dt/distance):1;
- const turn=angle>0?Math.min(1,(free?5:3.2)*dt/angle):1;
+ const turn=angle>0?Math.min(1,(free?4.1:3.2)*dt/angle):1;
  if(move===1&&turn===1)return;
  camera.setView({
   destination:window.Cesium.Cartesian3.fromRadians(previous.longitude+dx*move,
