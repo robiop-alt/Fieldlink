@@ -1,6 +1,6 @@
 body.planner-studio{background:#0b1512}
-.planner-studio .planner-shell{max-width:1920px;padding:16px clamp(48px,6vw,108px) 60px!important}
-.planner-studio .planner-top{gap:16px;padding-bottom:14px;align-items:center}
+.planner-studio .planner-shell{max-width:1920px;padding:8px clamp(24px,3vw,54px) 30px!important}
+.planner-studio .planner-top{gap:16px;padding-top:4px;padding-bottom:14px;align-items:center}
 .planner-studio .planner-bar{display:flex!important;align-items:end;flex-wrap:wrap;gap:10px;padding:16px 0!important}
 .planner-studio .planner-bar>.field{flex:1 1 200px;max-width:280px;min-width:140px;margin:0}
 .planner-studio .planner-bar :is(select,button){margin-top:0;min-height:36px}
@@ -58,13 +58,13 @@ body.planner-studio{background:#0b1512}
 .studio-inspector .planner-fold>:not(summary){margin:0;padding:10px}
 .studio-inspector .planner-fold-label{padding:12px;cursor:pointer;color:#cde5d1;font-size:12px}
 @media(max-width:1100px){
- .planner-studio .planner-shell{padding-inline:48px!important}
+ .planner-studio .planner-shell{padding-inline:24px!important}
  .planner-studio .planner-workspace{grid-template-columns:minmax(280px,.9fr) minmax(0,1.2fr)!important;gap:14px!important}
  .planner-studio .planner-top{flex-wrap:wrap}
  .planner-studio .shot-preview-panel:not(.sim-expanded) .shot-preview-view{height:400px}
 }
 @media(max-width:850px){
- .planner-studio .planner-shell{padding-inline:32px!important}
+ .planner-studio .planner-shell{padding-inline:16px!important}
  .planner-studio .planner-workspace{grid-template-columns:minmax(0,1fr)!important;gap:20px!important}
  .planner-studio .map-panel{min-height:500px!important}
  .planner-studio #planner-map{min-height:320px!important}
