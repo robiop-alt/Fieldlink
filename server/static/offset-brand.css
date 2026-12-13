@@ -14,3 +14,50 @@
 }
 
 @media(max-width:600px){.top:has(.offset-brand-beta),.planner-top:has(.offset-brand-beta),.studio-head:has(.offset-brand-beta){flex-wrap:wrap;row-gap:10px}}
+
+/* Shared navigation. Keep the sign-in form and page actions outside this rule. */
+body header:is(.top,.planner-top,.studio-head)
+:is(.planner-refresh,.planner-back,.planner-studio-link,.studio-classic-link,
+    .planner-nav,.review-admin-login,.back,#login-toggle,#account-panel #logout):not(.hidden){
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  box-sizing:border-box;min-height:32px;padding:7px 10px;
+  color:#cce6be;background:transparent;border:1px solid #395044;border-radius:7px;
+  font:400 12px/16px 'DM Sans',sans-serif;white-space:nowrap;
+  text-decoration:none;box-shadow:none;
+}
+body header:is(.top,.planner-top,.studio-head)
+:is(.planner-refresh,.planner-back,.planner-studio-link,.studio-classic-link,
+    .planner-nav,.review-admin-login,.back,#login-toggle,#account-panel #logout):hover{
+  background:#202e2b;border-color:#557360
+}
+body header:is(.top,.planner-top,.studio-head)
+:is(.planner-refresh,.planner-back,.planner-studio-link,.studio-classic-link,
+    .planner-nav,.review-admin-login,.back,#login-toggle,#account-panel #logout):active{background:#2b4035}
+body.offset-planner header.planner-top button.planner-refresh strong{font:inherit;gap:5px}
+body.offset-planner header.planner-top button.planner-refresh svg{width:13px;height:13px}
+body.offset-planner header.planner-top .planner-logo{margin-right:auto}
+body.offset-planner header.planner-top button.planner-refresh{margin-left:0}
+body.offset-planner:not(.planner-studio) header.planner-top{flex-wrap:wrap;gap:8px;justify-content:flex-end}
+body.offset-planner:not(.planner-studio) header.planner-top .planner-studio-link{order:-1}
+body.offset-planner:not(.planner-studio) header.planner-top .planner-logo{order:-2}
+body .top :is(.account-nav,.review-account-nav){gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+body.offset-admin .account-nav #account-panel:not(.hidden){display:contents}
+body.offset-admin .account-nav #account-name{order:-1}
+body .studio-head .back{margin-left:auto}
+@media(pointer:coarse){
+  body header:is(.top,.planner-top,.studio-head)
+  :is(.planner-refresh,.planner-back,.planner-studio-link,.studio-classic-link,
+      .planner-nav,.review-admin-login,.back,#login-toggle,#account-panel #logout):not(.hidden){min-height:36px}
+}
+@media(max-width:720px){
+  body.offset-planner:not(.planner-studio) header.planner-top .planner-logo{flex-basis:100%}
+  body.offset-admin .top{flex-wrap:wrap;gap:10px}
+}
+@media(max-width:480px){
+  body.offset-planner:not(.planner-studio) header.planner-top{display:grid;grid-template-columns:1fr 1fr}
+  body.offset-planner:not(.planner-studio) header.planner-top :is(.planner-logo,.planner-studio-link){grid-column:1/-1}
+  body .studio-head .studio-title{order:1;flex-basis:100%}
+  body header:is(.top,.planner-top,.studio-head)
+  :is(.planner-refresh,.planner-back,.planner-studio-link,.studio-classic-link,
+      .planner-nav,.review-admin-login,.back,#login-toggle,#account-panel #logout):not(.hidden){padding-inline:6px}
+}
