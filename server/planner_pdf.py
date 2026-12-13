@@ -101,12 +101,13 @@ def _fit_map(points, pixel_width, pixel_height):
     return zoom,(max(xs)+min(xs))/2,(max(ys)+min(ys))/2
 
 
-def _map_window(points,w,h):
+def _map_window(points,w,h,vertical_margin=0):
     # Crop between integer tile levels. Raster overlays and vectors use the same window.
     width,height=round(w*3),round(h*3)
-    zoom,cx,cy=_fit_map(points,width,height)
+    fit_height=min(height,(h-2*vertical_margin)*3/.82)
+    zoom,cx,cy=_fit_map(points,width,fit_height)
     xs,ys=zip(*(_mercator(p,zoom) for p in points))
-    fraction=max(.55,(max(xs)-min(xs))/(width*.9),(max(ys)-min(ys))/(height*.82))
+    fraction=max(.55,(max(xs)-min(xs))/(width*.9),(max(ys)-min(ys))/(fit_height*.82))
     return zoom,cx,cy,math.ceil(width*fraction),math.ceil(height*fraction)
 
 
@@ -458,10 +459,11 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
         _line(c,"No mapped positions in this shot",x+12,top-24,9,MUTED)
         return
     # 216 dpi raster basemap; annotations remain resolution-independent vectors.
-    zoom,cx,cy,width,height=_map_window(pts,w,h)
+    zoom,cx,cy,width,height=_map_window(pts,w,h,23 if marshals else 0)
+    scale_x,scale_y=w/width,h/height
     def project(point):
         xp,yp=_mercator(point,zoom)
-        return x+w/2+(xp-cx)*w/width,top-h/2-(yp-cy)*h/height
+        return x+w/2+(xp-cx)*scale_x,top-h/2-(yp-cy)*scale_y
 
     backdrop=_basemap(zoom,cx,cy,width,height)
     if backdrop is not None:
@@ -496,7 +498,7 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
     obstacles=[(x+5,top-h+3,x+207,top-h+21)]
     for pos in ([target] if _coord(target) else [])+[m["position"] for m in marshals if isinstance(m,dict) and _coord(m.get("position"))]:
         px,py=project(pos)
-        obstacles.append((px-9,py-10,px+9,py+10))
+        obstacles.append((px-9,py-10,px+13,py+20))
     for box in boxes:
         lines=simpleSplit(_safe(box.get('text'),300),'Helvetica',8,140)[:8]
         if not lines:continue
@@ -558,14 +560,14 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
             c.circle(ax,ay,1.8,stroke=0,fill=1)
             c.line(ax,ay,xp,yp)
         if label:c.line(xp,yp,*label)
-    for i,(xp,yp),label,text,width in annotations:
+    for i,(xp,yp),label,text,label_width in annotations:
         c.setFillColor(colors.white);c.setStrokeColor(GREEN)
         c.setLineWidth(1.5);c.circle(xp,yp,7,stroke=1,fill=1)
         c.setFillColor(INK);c.setFont("Helvetica-Bold",8);c.drawCentredString(xp,yp-2.5,str(i+1))
         if not label:continue
         lx,ly=label
         c.setFillColor(colors.white);c.setLineWidth(.5)
-        c.roundRect(lx-width/2,ly-5.5,width,11,3,fill=1,stroke=1)
+        c.roundRect(lx-label_width/2,ly-5.5,label_width,11,3,fill=1,stroke=1)
         c.setFillColor(INK);c.setFont('Helvetica-Bold',6.5)
         c.drawCentredString(lx,ly-2.5,text)
     if _coord(target):
