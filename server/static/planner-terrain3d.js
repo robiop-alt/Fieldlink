@@ -405,7 +405,7 @@ function cameraGround(scene,point){
  return sample;
 }
 function watchCamera(scene){
- let previous=null;
+ let previous=null,lastMapUpdate=0;
  scene.preRender.addEventListener(()=>{
   if(addCameraPoint.hidden!==(overview||!enabled))addCameraPoint.hidden=overview||!enabled;
   if(addCameraPoint.disabled!==(capturingPoint||playing))addCameraPoint.disabled=capturingPoint||playing;
@@ -415,12 +415,16 @@ function watchCamera(scene){
   }
   const pose=cameraPose(scene.camera);
   const [lat,lng]=pose.point;
+  // Only throttle the Leaflet overlays and HUD. Cesium still renders every frame.
+  const now=Date.now();
+  if(previous&&(previous.point[0]!==lat||previous.point[1]!==lng)&&now-lastMapUpdate<45)return;
   const sample=cameraGround(scene,pose.point);
   const lens=core().getShot()?.lens;
   if(previous&&previous.lens===lens&&previous.horizontalFov===pose.horizontalFov&&previous.sample===sample&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
      previous.heading===pose.heading&&previous.tilt===pose.tilt)return;
   const moved=!previous||previous.point[0]!==lat||previous.point[1]!==lng||
    previous.heading!==pose.heading||previous.tilt!==pose.tilt||previous.height!==pose.height;
+  lastMapUpdate=now;
   previous={...pose,sample,lens};
   const ground=sample?.height;
   const agl=sample?Math.max(0,Math.round((pose.height-ground)*100)/100):NaN;
@@ -714,12 +718,13 @@ function installCameraNavigation(scene){
  controller.inertiaSpin=0;
  controller.inertiaTranslate=0;
  controller.inertiaZoom=0;
- controller.maximumMovementRatio=.036;
- controller.zoomFactor=3;
+ controller.maximumMovementRatio=.085;
+ controller.zoomFactor=4.5;
  controller.minimumZoomDistance=1;
  controller.enableCollisionDetection=false;
  const startNavigation=()=>{
   if(playing||!controller.enableInputs)return;
+  controller._offsetInput=true;
   if(!controller.enableCollisionDetection)controller._offsetPose=navigationPose(scene.camera);
   controller.enableCollisionDetection=true;
  };
@@ -730,10 +735,11 @@ function installCameraNavigation(scene){
  },{passive:true,capture:true});
  scene.preRender.addEventListener(()=>{
   if(controller.enableCollisionDetection&&controller.enableInputs&&!playing){
-   limitNavigation(scene,controller._offsetPose);
+   limitNavigation(scene,controller._offsetPose,controller._offsetInput);
    keepCameraAboveGround(scene);
    controller._offsetPose=navigationPose(scene.camera);
   }else controller._offsetPose=null;
+  controller._offsetInput=false;
   window.OFFSETMatch?.draw(scene);
  });
 }
@@ -741,7 +747,7 @@ function navigationPose(camera){
  const {longitude,latitude,height}=camera.positionCartographic;
  return {longitude,latitude,height,heading:camera.heading,pitch:camera.pitch,roll:camera.roll,time:Date.now()};
 }
-function limitNavigation(scene,previous){
+function limitNavigation(scene,previous,input){
  if(!previous)return;
  // A distant horizon pick can turn a tiny drag into a kilometre-scale orbit.
  // Bound the actual camera displacement before rendering, including after a stalled frame.
@@ -756,13 +762,18 @@ function limitNavigation(scene,previous){
  if(!distance&&!angle)return;
  const ground=scene.globe.getHeight(previous);
  const agl=previous.height-(Number.isFinite(ground)?ground:0);
- const speed=Math.min(240,Math.max(20,agl*2.4));
- const move=distance>0?Math.min(1,speed*dt/distance):1;
- const turn=angle>0?Math.min(1,3.2*dt/angle):1;
+ // Only accelerate deliberate free-camera gestures. Keep the original
+ // limit for distant picks, orbit navigation and collision corrections.
+ const free=input&&typeof overview!=='undefined'&&!overview&&distance<100&&angle<.7;
+ const speed=free?Math.min(540,Math.max(75,agl*6)):Math.min(240,Math.max(20,agl*2.4));
+ const horizontal=Math.hypot(dx*Math.cos(previous.latitude)*6378137,dy*6378137);
+ const gain=free?1+Math.min(1,Math.max(0,horizontal/dt-4)/12):1;
+ const move=distance>0?Math.min(gain,speed*dt/distance):1;
+ const turn=angle>0?Math.min(1,(free?5:3.2)*dt/angle):1;
  if(move===1&&turn===1)return;
  camera.setView({
   destination:window.Cesium.Cartesian3.fromRadians(previous.longitude+dx*move,
-   previous.latitude+dy*move,previous.height+dz*move),
+   previous.latitude+dy*move,previous.height+dz*Math.min(1,move)),
   orientation:{heading:previous.heading+dh*turn,pitch:previous.pitch+dp*turn,roll:previous.roll+dr*turn}
  });
 }
