@@ -67,7 +67,7 @@ def _page(c, title, heading):
     c.setFillColor(MUTED)
     c.setFont("Helvetica",8)
     c.drawString(M,27,"Production planning reference only. Check airspace, permits and active NOTAM.")
-    c.drawRightString(PW-M,27,"OFFSET Drone Planner")
+    c.drawRightString(PW-M,27,"OFFSET Drone Studio")
     c.setFillColor(INK)
     c.setFont("Helvetica-Bold",16)
     c.drawString(M,PH-112,_safe(title,70))
