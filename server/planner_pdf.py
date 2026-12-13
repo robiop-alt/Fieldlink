@@ -93,13 +93,67 @@ def _mercator(p, zoom):
 def _fit_map(points, pixel_width, pixel_height):
     valid=[p for p in points if _coord(p)]
     if not valid:return None
-    for zoom in range(18,6,-1):
+    for zoom in range(18,-1,-1):
         projected=[_mercator(p,zoom) for p in valid]
-        xs=[p[0] for p in projected];ys=[p[1] for p in projected]
-        if max(xs)-min(xs)<=pixel_width*.72 and max(ys)-min(ys)<=pixel_height*.66:
-            return zoom,(max(xs)+min(xs))/2,(max(ys)+min(ys))/2
-    projected=[_mercator(p,7) for p in valid]
-    return 7,(max(p[0] for p in projected)+min(p[0] for p in projected))/2,(max(p[1] for p in projected)+min(p[1] for p in projected))/2
+        xs,ys=zip(*projected)
+        if max(xs)-min(xs)<=pixel_width*.9 and max(ys)-min(ys)<=pixel_height*.82:
+            break
+    return zoom,(max(xs)+min(xs))/2,(max(ys)+min(ys))/2
+
+
+def _map_window(points,w,h):
+    # Crop between integer tile levels. Raster overlays and vectors use the same window.
+    width,height=round(w*3),round(h*3)
+    zoom,cx,cy=_fit_map(points,width,height)
+    xs,ys=zip(*(_mercator(p,zoom) for p in points))
+    fraction=max(.55,(max(xs)-min(xs))/(width*.9),(max(ys)-min(ys))/(height*.82))
+    return zoom,cx,cy,math.ceil(width*fraction),math.ceil(height*fraction)
+
+
+def _annotations(points,cones,frame,obstacles):
+    """Reserve numbers first, then fit nearby height labels into the remaining space."""
+    left,bottom,right,top=frame
+    used=list(obstacles)
+    def crosses_route(x,y,w,h):
+        for (ax,ay),(bx,by) in zip(points,points[1:]):
+            if max(ax,bx)<x or min(ax,bx)>x+w or max(ay,by)<y or min(ay,by)>y+h:continue
+            if ax==bx:return True
+            lo,hi=sorted(((x-ax)/(bx-ax),(x+w-ax)/(bx-ax)))
+            y1=ay+max(0,lo)*(by-ay)
+            y2=ay+min(1,hi)*(by-ay)
+            if min(y1,y2)<=y+h and max(y1,y2)>=y:return True
+        return False
+    def place(anchor,width,height,offsets,avoid_route=False):
+        for dx,dy in offsets:
+            x=anchor[0]+dx-width/2
+            y=anchor[1]+dy-height/2
+            if x<left or x+width>right or y<bottom or y+height>top:continue
+            if any(x<r+2 and x+width>l-2 and y<t+2 and y+height>b-2 for l,b,r,t in used):continue
+            if avoid_route and crosses_route(x-2,y-2,width+4,height+4):continue
+            used.append((x,y,x+width,y+height))
+            return (x+width/2,y+height/2)
+        return None
+    def offsets():
+        yield 0,0
+        for radius in (17,25,34,45,58,75):
+            for k in range(16):
+                angle=k*math.pi/8
+                yield radius*math.cos(angle),radius*math.sin(angle)
+    markers=[place(point,14,14,[(0,0)]) for point in points]
+    for i,point in enumerate(points):
+        if markers[i] is None:
+            markers[i]=place(point,14,14,offsets())
+    for i,marker in enumerate(markers):
+        if marker is None:continue
+        data=cones[i] if i<len(cones) and isinstance(cones[i],dict) else {}
+        text=f"{_waypoint_height(data):g} m AGL"
+        width=stringWidth(text,'Helvetica-Bold',6.5)+8
+        side=width/2+11
+        choices=[(0,-17),(0,17),(side,0),(-side,0)]
+        choices.extend((dx,dy) for dy in (-17,17,-30,30) for dx in (-side,side,0))
+        label=place(marker,width,11,choices,avoid_route=True)
+        # Dense routes retain heights in the waypoint list below the map.
+        yield i,marker,label,text,width
 
 
 def _get_tile(zoom, tx, ty):
@@ -404,13 +458,10 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
         _line(c,"No mapped positions in this shot",x+12,top-24,9,MUTED)
         return
     # 216 dpi raster basemap; annotations remain resolution-independent vectors.
-    width=round(w*3);height=round(h*3)
-    chosen=_fit_map(pts,width,height)
-    zoom,cx,cy=chosen
-    scale=w/width
+    zoom,cx,cy,width,height=_map_window(pts,w,h)
     def project(point):
         xp,yp=_mercator(point,zoom)
-        return x+w/2+(xp-cx)*scale,top-h/2-(yp-cy)*scale
+        return x+w/2+(xp-cx)*w/width,top-h/2-(yp-cy)*h/height
 
     backdrop=_basemap(zoom,cx,cy,width,height)
     if backdrop is not None:
@@ -428,6 +479,8 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
             c.line(x+i*w/5,top-h,x+i*w/5,top)
             c.line(x,top-i*h/5,x+w,top-i*h/5)
 
+    c.saveState()
+    clip=c.beginPath();clip.rect(x,top-h,w,h);c.clipPath(clip,stroke=0,fill=0)
     if closure_path:
         c.drawImage(ImageReader(_closure_overlay(closure_path,zoom,cx,cy,width,height)),x,top-h,w,h,mask='auto')
 
@@ -440,12 +493,17 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
         path=c.beginPath();path.moveTo(*project(line[0]))
         for point in line[1:]:path.lineTo(*project(point))
         c.drawPath(path)
+    obstacles=[(x+5,top-h+3,x+207,top-h+21)]
+    for pos in ([target] if _coord(target) else [])+[m["position"] for m in marshals if isinstance(m,dict) and _coord(m.get("position"))]:
+        px,py=project(pos)
+        obstacles.append((px-9,py-10,px+9,py+10))
     for box in boxes:
         lines=simpleSplit(_safe(box.get('text'),300),'Helvetica',8,140)[:8]
         if not lines:continue
         xp,yp=project(box['position']);bw=150;bh=10+10*len(lines)
         xp=max(x+3,min(x+w-bw-3,xp));yp=max(top-h+bh+20,min(top-3,yp))
         c.setFillColor(colors.white);c.setStrokeColor(RED);c.setLineWidth(.7)
+        obstacles.append((xp,yp-bh,xp+bw,yp))
         c.roundRect(xp,yp-bh,bw,bh,3,fill=1,stroke=1)
         c.setFillColor(RED);c.setFont('Helvetica',8)
         for i,line in enumerate(lines):c.drawString(xp+5,yp-12-i*10,line)
@@ -491,24 +549,32 @@ def _map(c, route, target, cones, marshals, x, top, w, h, solar=None, sketches=N
                     c.restoreState()
                 except (ValueError,TypeError,OverflowError):
                     pass
+    anchors=[project(p) for p in valid]
+    annotations=list(_annotations(anchors,cones,(x+3,top-h+3,x+w-3,top-3),obstacles))
+    c.setStrokeColor(GREEN);c.setFillColor(GREEN);c.setLineWidth(.65)
+    for i,(xp,yp),label,_,_ in annotations:
+        ax,ay=anchors[i]
+        if math.hypot(xp-ax,yp-ay)>1:
+            c.circle(ax,ay,1.8,stroke=0,fill=1)
+            c.line(ax,ay,xp,yp)
+        if label:c.line(xp,yp,*label)
+    for i,(xp,yp),label,text,width in annotations:
         c.setFillColor(colors.white);c.setStrokeColor(GREEN)
         c.setLineWidth(1.5);c.circle(xp,yp,7,stroke=1,fill=1)
         c.setFillColor(INK);c.setFont("Helvetica-Bold",8);c.drawCentredString(xp,yp-2.5,str(i+1))
-        data=cones[i] if i<len(cones) and isinstance(cones[i],dict) else {}
-        height_label=f"{_waypoint_height(data):g} m AGL"
-        label_width=stringWidth(height_label,'Helvetica-Bold',6.5)+8
-        label_x=max(x+3,min(x+w-label_width-3,xp-label_width/2))
-        label_y=max(top-h+24,min(top-14,yp-22))
-        c.setFillColor(colors.white);c.setStrokeColor(GREEN);c.setLineWidth(.5)
-        c.roundRect(label_x,label_y,label_width,11,3,fill=1,stroke=1)
+        if not label:continue
+        lx,ly=label
+        c.setFillColor(colors.white);c.setLineWidth(.5)
+        c.roundRect(lx-width/2,ly-5.5,width,11,3,fill=1,stroke=1)
         c.setFillColor(INK);c.setFont('Helvetica-Bold',6.5)
-        c.drawCentredString(label_x+label_width/2,label_y+3,height_label)
+        c.drawCentredString(lx,ly-2.5,text)
     if _coord(target):
         xp,yp=project(target);c.setStrokeColor(colors.HexColor("#ce9d4d"))
         c.setLineWidth(1);c.line(xp-6,yp,xp+6,yp);c.line(xp,yp-6,xp,yp+6)
     for i,m in enumerate(marshals):
         if not isinstance(m,dict) or not _coord(m.get('position')):continue
         _draw_marshal(c,*project(m['position']),i+1)
+    c.restoreState()
     c.setFillColor(colors.HexColor("#33443b"))
     c.setFont("Helvetica",7)
     note="Map: © OpenStreetMap contributors · Not for navigation" if backdrop is not None else "Basemap unavailable · schematic only"

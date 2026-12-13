@@ -364,13 +364,13 @@ function updateConeControls(){
  activeWaypoint=Math.min(activeWaypoint,Math.max(shot.route.length-1,0));
  select.value=String(activeWaypoint);select.disabled=!shot.route.length;
  const c=coneData(shot);
- for(const id of ['cone-visible','cone-mode','cone-bearing','cone-fov','cone-range','cone-tilt','cone-lens-auto'])$(id).disabled=!c;
- if(!c){$('cone-tilt').value='-10';$('cone-lens-auto').checked=false;$('cone-visible').checked=false;$('cone-mode-tip').textContent='Add a waypoint to create its attached camera cone.';$('cone-reset-origin').disabled=true;return}
+ for(const id of ['cone-visible','cone-mode','cone-bearing','cone-fov','cone-height','cone-tilt','cone-lens-auto'])$(id).disabled=!c;
+ if(!c){$('cone-height').value='';$('cone-tilt').value='-10';$('cone-lens-auto').checked=false;$('cone-visible').checked=false;$('cone-mode-tip').textContent='Add a waypoint to create its attached camera cone.';$('cone-reset-origin').disabled=true;return}
  const follow=c.mode==='target'&&coordsOk(shot.target);
  $('cone-tilt').value=Number.isFinite(Number(c.tilt))?c.tilt:(Number.isFinite(Number(shot.simPitch))?shot.simPitch:-10);
  $('cone-visible').checked=c.visible;$('cone-mode').value=c.mode;
  $('cone-bearing').value=Math.round(effectiveBearing(shot));$('cone-bearing').disabled=follow;
- $('cone-lens-auto').checked=!!c.lensAuto;$('cone-fov').disabled=!!c.lensAuto&&!!lensFov(shot);$('cone-fov').value=c.fov;$('cone-range').value=c.range;$('cone-lens-status').textContent=c.lensAuto?(lensFov(shot)?'X9 '+window.OFFSETPlannerFraming.formatLabel(shot)+' · horizontal FOV '+c.fov.toFixed(1)+'°':'Enter a supported X9 focal length to calculate FOV'):'Manual FOV (°)';
+ $('cone-lens-auto').checked=!!c.lensAuto;$('cone-fov').disabled=!!c.lensAuto&&!!lensFov(shot);$('cone-fov').value=c.fov;$('cone-height').value=c.altitudeAGL??30;$('cone-lens-status').textContent=c.lensAuto?(lensFov(shot)?'X9 '+window.OFFSETPlannerFraming.formatLabel(shot)+' · horizontal FOV '+c.fov.toFixed(1)+'°':'Enter a supported X9 focal length to calculate FOV'):'Manual FOV (°)';
  $('cone-mode-tip').textContent=c.mode==='target'?(follow?'Pointing toward the camera target from waypoint '+(activeWaypoint+1)+'.':'No target yet; using manual bearing.'):'Cone attached to waypoint '+(activeWaypoint+1)+'. Drag the orange direction handle to aim.';
  $('cone-reset-origin').disabled=activeWaypoint===shot.route.length-1;
 }
@@ -949,7 +949,15 @@ $('cone-lens-auto').addEventListener('change',e=>{const shot=getShot(),c=shot&&c
 $('shot-lens').addEventListener('change',event=>setShotLens(event.target.value));
 $('preview-lens').addEventListener('change',event=>setShotLens(event.target.value));
 $('sim-lens').addEventListener('change',event=>setShotLens(event.target.value));
-for(const key of ['bearing','fov','range'])$('cone-'+key).addEventListener('change',e=>{const s=getShot();if(!s)return;const c=coneData(s),value=Number(e.target.value);if(!c||!Number.isFinite(value))return;if(key==='fov')c.lensAuto=false;c[key]=key==='bearing'?((value%360)+360)%360:key==='fov'?Math.max(5,Math.min(170,value)):Math.max(1,Math.min(10000,value));renderMap();scheduleSave()});
+for(const key of ['bearing','fov'])$('cone-'+key).addEventListener('change',e=>{const s=getShot();if(!s)return;const c=coneData(s),value=Number(e.target.value);if(!c||!Number.isFinite(value))return;if(key==='fov')c.lensAuto=false;c[key]=key==='bearing'?((value%360)+360)%360:Math.max(5,Math.min(170,value));renderMap();scheduleSave()});
+document.addEventListener('offset:preview-height-changed',updateConeControls);
+$('cone-height').addEventListener('change',e=>{
+ const shot=getShot(),c=shot&&coneData(shot);if(!c)return;
+ const value=e.target.valueAsNumber;
+ if(!Number.isFinite(value)){updateConeControls();return}
+ c.altitudeAGL=Math.max(0,Math.min(200,value));
+ renderMap();scheduleSave();
+});
 $('cone-tilt').addEventListener('change',e=>{
  const shot=getShot(),c=shot&&coneData(shot);if(!c)return;
  const value=Number(e.target.value);if(!Number.isFinite(value))return;

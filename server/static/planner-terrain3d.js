@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id),core=()=>window.OFFSETPlanner;
 const VERSION='1.135.0',BASE='https://cdn.jsdelivr.net/npm/cesium@'+VERSION+'/Build/Cesium/';
 let viewer=null,buildingTileset=null,enabled=false,loadingSdk=null,epoch=0;
 let terrainProvider=null,terrainHeights=[],terrainSignature='',terrainEpoch=0,terrainReady=false;
-let playing=false,raf=0,lastTime=0,playElapsed=0,activeDrag=null,dragHandler=null;
+let playing=false,raf=0,lastTime=0,playElapsed=0,selectionHandler=null;
 let activeFlightPlan=null;
 let overview=false,orbitBounds=null,buildingEpoch=0,visibleBuildingTiles=0;
 let currentImageryLayer=null,flightMarker=null,flightRadiusCircle=null;
@@ -409,7 +409,7 @@ function watchCamera(scene){
  scene.preRender.addEventListener(()=>{
   if(addCameraPoint.hidden!==(overview||!enabled))addCameraPoint.hidden=overview||!enabled;
   if(addCameraPoint.disabled!==(capturingPoint||playing))addCameraPoint.disabled=capturingPoint||playing;
-  if(!enabled||overview||playing||activeDrag||!scene.screenSpaceCameraController.enableCollisionDetection){
+  if(!enabled||overview||playing||!scene.screenSpaceCameraController.enableCollisionDetection){
    previous=null;
    return;
   }
@@ -1224,6 +1224,7 @@ $('sim-height-quick').addEventListener('input',event=>{
  if(!s.waypointCones)s.waypointCones=[];
  if(!s.waypointCones[i])s.waypointCones[i]={};
  s.waypointCones[i].altitudeAGL=Math.max(0,Math.min(200,Math.round(n)));
+ $('cone-height').value=s.waypointCones[i].altitudeAGL;
  syncQuickWaypointControls();core().save();
  if(viewer&&!quickHeightFrame)quickHeightFrame=requestAnimationFrame(()=>{quickHeightFrame=0;if(enabled&&viewer)showCamera()})
 });
@@ -1249,22 +1250,10 @@ function movePitch(delta){
  if(playing)stop(false);
  setWaypointPitch(pitch(core()?.getShot())+delta);
 }
-function installEditing(){
+function installSelection(){
  if(!viewer)return;
  const C=window.Cesium,scene=viewer.scene,handler=new C.ScreenSpaceEventHandler(scene.canvas);
- dragHandler=handler;
- const controller=scene.screenSpaceCameraController;
- const canvas=scene.canvas;
- function pick(position){
-  if(!position)return null;
-  const ray=viewer.camera.getPickRay(position);
-  if(!ray)return null;
-  const globe=scene.globe.pick(ray,scene);
-  const cart=globe||viewer.camera.pickEllipsoid(position,scene.globe.ellipsoid);
-  if(!cart)return null;
-  const p=C.Cartographic.fromCartesian(cart);
-  return [p.latitude*deg,p.longitude*deg];
- }
+ selectionHandler=handler;
  function markerAt(position){
   const hits=scene.drillPick(position,12);
   for(const hit of hits){
@@ -1295,65 +1284,10 @@ function installEditing(){
   }
   return best;
  }
- function begin(event){
+ handler.setInputAction(event=>{
   const hit=markerAt(event.position);
-  if(!hit)return;
-  if(!$('sim-edit').checked){
-   if(Number.isInteger(hit.index)){
-    core().setActiveWaypoint(hit.index);
-    renderRoute();showCamera();
-   }
-   return;
-  }
-  stop();
-  const s=core()?.getShot(),points=route(s);
-  activeDrag={
-   ...hit,
-   original:hit.target?s.target:points[hit.index],
-   position:null
-  };
-  controller.enableInputs=false;
-  canvas.style.touchAction='none';
-  status('Move point · drag to a new location, then release to save');
- }
- function move(event){
-  if(!activeDrag)return;
-  const p=pick(event.endPosition);
-  if(!valid(p))return;
-  activeDrag.position=p;
-  const s=core()?.getShot();
-  if(activeDrag.target){
-   const ent=viewer.entities.values.find(e=>e._offsetTarget);
-   if(ent)ent.position=C.Cartesian3.fromDegrees(p[1],p[0],groundAt(p,null)+3);
-  }else{
-   const ent=viewer.entities.values.find(e=>e._offsetWaypoint===activeDrag.index);
-   if(ent)ent.position=C.Cartesian3.fromDegrees(
-    p[1],p[0],heightAboveEllipsoid(s,p,activeDrag.index));
-  }
- }
- function finish(event){
-  if(!activeDrag)return;
-  const drag=activeDrag;
-  // A quick touch may end without a MOVE event; release is not a mutation then.
-  const finalPoint=drag.position||(event?.position&&pick(event.position));
-  activeDrag=null;
-  controller.enableInputs=true;
-  if(!drag.position||!valid(finalPoint)){
-   status('Point unchanged · drag a marker to reposition it');
-   return;
-  }
-  if(drag.target)core().moveTarget(finalPoint);
-  else core().moveWaypoint(drag.index,finalPoint);
-  status('Point moved · saved to main map');
- }
- handler.setInputAction(begin,C.ScreenSpaceEventType.LEFT_DOWN);
- handler.setInputAction(move,C.ScreenSpaceEventType.MOUSE_MOVE);
- handler.setInputAction(finish,C.ScreenSpaceEventType.LEFT_UP);
- // When a touch is cancelled or the finger leaves the canvas, never leave
- // Cesium's normal navigation disabled.
- canvas.addEventListener('touchcancel',()=>{
-  activeDrag=null;controller.enableInputs=true;
- },{passive:true});
+  if(Number.isInteger(hit?.index))core().setActiveWaypoint(hit.index);
+ },C.ScreenSpaceEventType.LEFT_CLICK);
 }
 
 async function initialise(run){
@@ -1421,7 +1355,7 @@ async function initialise(run){
  };
  viewer.scene.fog.enabled=false;
  if(!enabled||run!==epoch)return;
- installEditing();
+ installSelection();
  overlay('');
  renderRoute();showCamera();
  document.dispatchEvent(new Event('offset:sim-ready'));
@@ -1436,12 +1370,11 @@ function destroy(){
  clearTimeout(stillQualityTimer);stillQualityTimer=null;cameraMoving=false;adaptivePenalty=0;
  discardBuildingTileset();
  terrainEpoch++;terrainHeights=[];terrainSignature='';terrainProvider=null;terrainReady=false;
- if(dragHandler){dragHandler.destroy();dragHandler=null}
+ if(selectionHandler){selectionHandler.destroy();selectionHandler=null}
  if(viewer){viewer.destroy();viewer=null}
  lastCameraHorizontalFov=null;orbitBounds=null;
  clearCameraMap();clearSplitMap();sunSnapshot=null;duskAmount=0;
  currentImageryLayer=null;flightMarker=null;flightRadiusCircle=null;
- activeDrag=null;
 }
 let expandedPlaceholder=null,expandedScrollY=0,viewportLayoutFrame=0;
 function mountExpandedPanel(panel,on){
@@ -1589,20 +1522,6 @@ $('sim-view').addEventListener('change',event=>{
  core().followCamera(points[core().getActiveWaypoint()]||points[0],overview?points:null);
  status(overview?'Orbit overview · framing the whole route':'Drone camera: view from the selected waypoint.');
  window.OFFSETPlannerReference?.refresh();
-});
-$('sim-edit').addEventListener('change',event=>{
- if(!viewer)return;
- stop();
- if(event.target.checked){
-  overview=true;
-  $('sim-view').value='overview';
-  showCamera();
-  status('Move points in 3D · drag a numbered waypoint or target');
- }else{
-  activeDrag=null;
-  viewer.scene.screenSpaceCameraController.enableInputs=true;
-  status('3D point editing off');
- }
 });
 $('sim-reload-buildings').addEventListener('click',()=>{
  const points=route(core()?.getShot()),at=points[core()?.getActiveWaypoint()]||points[0];

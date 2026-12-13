@@ -17,4 +17,26 @@ class ClosureDefaults(unittest.TestCase):
      self.assertEqual(closure.called,expected)
      self.assertTrue(data.startswith(b'%PDF'))
      self.assertEqual(len(re.findall(rb'/Type /Page\b',data)),1)
+
+class MapLayout(unittest.TestCase):
+ def test_close_waypoints_have_separate_numbers_and_heights(self):
+  for points in [[(220,110),(228,116),(235,122)],[(220,110)]*3]:
+   items=list(planner_pdf._annotations(points,[{'altitudeAGL':v} for v in (7,112,104)],(0,0,510,275),[]))
+   self.assertEqual(len(items),3)
+   occupied=[]
+   for i,(x,y),label,text,width in items:
+    self.assertIsNotNone(label)
+    for px,py,w,h in [(x,y,14,14),(*label,width,11)]:
+     for ax,ay,aw,ah in occupied:
+      self.assertTrue(abs(px-ax)>=(aw+w)/2 or abs(py-ay)>=(ah+h)/2)
+     occupied.append((px,py,w,h))
+
+ def test_closure_fills_window_with_margin(self):
+  points=planner_pdf._closure_bounds([([59.91,10.75],112)])
+  z,cx,cy,w,h=planner_pdf._map_window(points,510,275)
+  for p in points:
+   x,y=planner_pdf._mercator(p,z)
+   self.assertLessEqual(abs(x-cx),w*.45)
+   self.assertLessEqual(abs(y-cy),h*.41)
+   self.assertGreater(abs(y-cy),h*.38)
 if __name__=='__main__':unittest.main()

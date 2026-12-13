@@ -183,7 +183,7 @@ async function loadTerrain(force=false){
   $('terrain-summary').replaceChildren();
  }
 }
-function queueTerrain(){clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>loadTerrain(),450)}
+function queueTerrain(){if(!$('terrain-refresh'))return;clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>loadTerrain(),450)}
 async function compressedReference(file){
  if(!file.type.startsWith('image/'))throw Error('Choose an image file.');
  if(file.size>25*1024*1024)throw Error('Image must be under 25 MB.');
@@ -226,7 +226,7 @@ $('sun-hour').addEventListener('input',()=>{
  core()?.setShotTime(String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
  sunDisplay();
 });
-$('terrain-refresh').addEventListener('click',()=>{terrainKey='';loadTerrain(true)});
+$('terrain-refresh')?.addEventListener('click',()=>{terrainKey='';loadTerrain(true)});
 $('reference-upload').addEventListener('click',()=>$('reference-file').click());
 $('reference-file').addEventListener('change',async e=>{
  const file=e.target.files?.[0];e.target.value='';if(!file||!shot())return;

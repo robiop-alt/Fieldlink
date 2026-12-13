@@ -181,3 +181,20 @@ test('free lens changes never restore a waypoint or a paused timeline pose',()=>
  ctx.playElapsed=32;ctx.onShotLensChanged();ctx.restorePreviewFrame();
  assert.deepEqual(projections,[39,39]);
 });
+
+test('waypoint camera height changes just the selected point and clamps to 0–200 m',()=>{
+ const shot={waypointCones:[{altitudeAGL:7},{altitudeAGL:112}]};
+ let change,saves=0;
+ const start=planner.indexOf("$('cone-height').addEventListener");
+ const end=planner.indexOf("$('cone-tilt').addEventListener",start);
+ vm.runInNewContext(planner.slice(start,end),{
+  $:()=>({addEventListener:(_,fn)=>change=fn}),getShot:()=>shot,coneData:s=>s.waypointCones[1],
+  renderMap(){},scheduleSave(){saves++},updateConeControls(){}
+ });
+ for(const [value,expected] of [[104,104],[205,200],[-1,0],[NaN,0]]){
+  change({target:{valueAsNumber:value}});
+  assert.equal(shot.waypointCones[1].altitudeAGL,expected);
+  assert.equal(shot.waypointCones[0].altitudeAGL,7);
+ }
+ assert.equal(saves,3);
+});

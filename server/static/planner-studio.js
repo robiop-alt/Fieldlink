@@ -76,8 +76,6 @@
   const zones = document.querySelector('.airspace-controls');
   editor.append(fold('Drone zones & population', [zones, $('airspace-status'),
     document.querySelector('.population-controls'), $('population-status')]));
-  const sun = document.querySelector('.sun-panel');
-  if (sun) editor.append(fold('Sun information', [sun]));
 
   const picker = document.querySelector('.mobile-shot-select');
   picker.className = 'studio-shot-picker';
@@ -108,8 +106,6 @@
   actions.className = 'studio-bar-actions';
   actions.append($('save-state'), $('export-plan'), $('print-plan'), details);
   bar.append(actions);
-  const terrain = editor.querySelector('.terrain-panel');
-  if (terrain) editor.append(fold('Terrain & elevation', [terrain]));
 
   function resize() {
     requestAnimationFrame(() => requestAnimationFrame(() => {

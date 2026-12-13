@@ -2110,3 +2110,7 @@ body.offset-planner.simulator-expanded{overflow:hidden!important}
 
 #planner-map .leaflet-tile-pane .maplibregl-map{pointer-events:none}
 .offset-planner .map-top-controls .basemap-switch select{width:124px;max-width:100%}
+.offset-planner .sun-panel[hidden]{display:none!important}
+.offset-planner .shot-preview-panel.sim-expanded-settings #shot-simulator-controls>.sim-source{display:block!important;width:100%;min-width:0}
+.sim-source summary{cursor:pointer;padding:12px 0;font-size:13px;font-weight:600}
+.sim-source .sim-imagery-key{margin-top:8px}
