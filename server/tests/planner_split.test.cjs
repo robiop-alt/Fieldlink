@@ -151,6 +151,7 @@ test('free camera only recenters on motion and leaves orbit alone',()=>{
  assert.ok(Number.isNaN(ctx.hud.height));
  ctx.cameraGround=()=>sample;
  const sample={lat:180/Math.PI,lng:.2*(180/Math.PI),height:1547};frame();assert.equal(ctx.hud.height,112);assert.equal(moves,1);
+ ctx.lastCameraHorizontalFov=35;frame();assert.equal(ctx.hud.fov,35);assert.equal(moves,1);
  scene.camera.heading=1;frame();assert.equal(moves,2);assert.equal(ctx.manualMapPan,false);
  ctx.overview=true;scene.camera.heading=2;frame();assert.equal(moves,2);assert.equal(ctx.addCameraPoint.hidden,true);
 });
@@ -166,4 +167,17 @@ test('free camera refreshes terrain at rest and reuses the exact sample',async()
  assert.equal(1659-sample.height,112);
  assert.equal(ctx.cameraGround(scene,[60,11]),null);
  assert.equal(requests,1);
+});
+
+test('free lens changes never restore a waypoint or a paused timeline pose',()=>{
+ const projections=[];
+ const ctx=context(['onShotLensChanged','restorePreviewFrame'],{
+  viewer:{isDestroyed:()=>false,scene:{screenSpaceCameraController:{enableCollisionDetection:true}}},
+  enabled:true,overview:false,playing:false,activeFlightPlan:null,playElapsed:0,
+  core:()=>({getShot:()=>({lens:'50 mm'})}),fov:()=>39,updateCameraFrustum:n=>projections.push(n),
+  showCamera:()=>assert.fail('returned to waypoint'),flightData:()=>assert.fail('returned to timeline')
+ });
+ ctx.onShotLensChanged();
+ ctx.playElapsed=32;ctx.onShotLensChanged();ctx.restorePreviewFrame();
+ assert.deepEqual(projections,[39,39]);
 });

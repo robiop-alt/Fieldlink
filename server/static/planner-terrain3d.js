@@ -416,11 +416,12 @@ function watchCamera(scene){
   const pose=cameraPose(scene.camera);
   const [lat,lng]=pose.point;
   const sample=cameraGround(scene,pose.point);
-  if(previous&&previous.sample===sample&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
+  const lens=core().getShot()?.lens;
+  if(previous&&previous.lens===lens&&previous.horizontalFov===pose.horizontalFov&&previous.sample===sample&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
      previous.heading===pose.heading&&previous.tilt===pose.tilt)return;
   const moved=!previous||previous.point[0]!==lat||previous.point[1]!==lng||
    previous.heading!==pose.heading||previous.tilt!==pose.tilt||previous.height!==pose.height;
-  previous={...pose,sample};
+  previous={...pose,sample,lens};
   const ground=sample?.height;
   const agl=sample?Math.max(0,Math.round((pose.height-ground)*100)/100):NaN;
   updateFlightMarker([lat,lng,pose.height],agl,ground,pose.heading,pose.horizontalFov);
@@ -494,6 +495,7 @@ function mapDestination(start,heading,metres){
  return [lat*deg,(l+Math.atan2(Math.sin(a)*Math.sin(d)*Math.cos(p),Math.cos(d)-Math.sin(p)*Math.sin(lat)))*deg];
 }
 function restorePreviewFrame(){
+ if(!playing&&!overview&&viewer.scene?.screenSpaceCameraController.enableCollisionDetection)return;
  const plan=flightData();
  if(!overview&&plan.total>0)drawFlight(motionDistance(playElapsed,plan.total),plan);
  else showCamera();
@@ -1695,10 +1697,15 @@ document.addEventListener('offset:waypoint-aimed',()=>{
  if(aimPreviewFrame)return;
  aimPreviewFrame=requestAnimationFrame(()=>{aimPreviewFrame=0;if(enabled&&viewer)showCamera()});
 });
-document.addEventListener('offset:shot-lens-changed',()=>{
+function onShotLensChanged(){
  if(!enabled||!viewer||viewer.isDestroyed())return;
  const plan=activeFlightPlan;
  if(plan)plan.prepared=null;
+ // Free camera has no timeline pose. Only change the projection.
+ if(!playing&&!overview&&viewer.scene.screenSpaceCameraController.enableCollisionDetection){
+  updateCameraFrustum(fov(core().getShot()));
+  return;
+ }
  if(playing&&plan&&plan.total>0){
   drawFlight(motionDistance(playElapsed,plan.total),plan);
  }else if(playElapsed>0&&!overview){
@@ -1706,7 +1713,8 @@ document.addEventListener('offset:shot-lens-changed',()=>{
   if(current.total>0)drawFlight(motionDistance(playElapsed,current.total),current);
   else showCamera();
  }else showCamera();
-});
+}
+document.addEventListener('offset:shot-lens-changed',onShotLensChanged);
 document.addEventListener('offset:shot-rendered',refresh);
 document.addEventListener('offset:preview-height-changed',refresh);
 document.addEventListener('offset:planner-layout',()=>{if(enabled&&viewer)viewer.resize()});
