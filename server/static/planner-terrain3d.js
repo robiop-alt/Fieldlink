@@ -241,7 +241,7 @@ function setHud(info){
  $('sim-hud-waypoint').textContent=info.waypoint;
  $('sim-hud-lens').textContent=info.lens||'Lens —';
  $('sim-hud-fps').textContent=info.fps||'FPS —';
- $('sim-hud-altitude').textContent=Math.round(info.height)+' m AGL';
+ $('sim-hud-altitude').textContent=Number.isFinite(info.height)?(info.approximate?'≈':'')+Math.round(info.height)+' m AGL':'— m AGL';
  $('sim-hud-heading').textContent='HDG '+String(Math.round((info.heading%360+360)%360)).padStart(3,'0')+'°';
  $('sim-hud-tilt').textContent='Tilt '+Math.round(info.tilt)+'°';
  $('sim-hud-fov').textContent='FOV '+Math.round(info.fov)+'°';
@@ -382,6 +382,28 @@ function cameraPose(camera){
   tilt:camera.pitch*deg,horizontalFov:lastCameraHorizontalFov??fov(core()?.getShot())
  };
 }
+async function sampleCameraGround(point){
+ const C=window.Cesium;
+ const position=C.Cartographic.fromDegrees(point[1],point[0],NaN);
+ await C.sampleTerrainMostDetailed(terrainProvider,[position]);
+ if(!Number.isFinite(position.height))throw Error('Missing terrain height');
+ return position.height;
+}
+function cameraGround(scene,point){
+ // The hidden globe can retain very coarse tiles. Use the waypoint terrain provider.
+ const sample=scene._offsetGround;
+ const exact=sample&&sample.lat===point[0]&&sample.lng===point[1];
+ if(!exact&&!scene._offsetSampling&&Date.now()>=(scene._offsetNextSample||0)){
+  scene._offsetSampling=true;
+  scene._offsetNextSample=Date.now()+150;
+  sampleCameraGround(point).then(height=>{
+   scene._offsetGround={lat:point[0],lng:point[1],height};
+  }).catch(()=>{scene._offsetNextSample=Date.now()+1500})
+    .finally(()=>{scene._offsetSampling=false});
+ }
+ if(!sample||Math.hypot(sample.lat-point[0],sample.lng-point[1])>.0005)return null;
+ return sample;
+}
 function watchCamera(scene){
  let previous=null;
  scene.preRender.addEventListener(()=>{
@@ -393,17 +415,19 @@ function watchCamera(scene){
   }
   const pose=cameraPose(scene.camera);
   const [lat,lng]=pose.point;
-  if(previous&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
+  const sample=cameraGround(scene,pose.point);
+  if(previous&&previous.sample===sample&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
      previous.heading===pose.heading&&previous.tilt===pose.tilt)return;
-  previous=pose;
-  manualMapPan=false;
-  const ground=groundAt(pose.point,null);
-  const agl=Math.max(0,pose.height-ground);
+  const moved=!previous||previous.point[0]!==lat||previous.point[1]!==lng||
+   previous.heading!==pose.heading||previous.tilt!==pose.tilt||previous.height!==pose.height;
+  previous={...pose,sample};
+  const ground=sample?.height;
+  const agl=sample?Math.max(0,Math.round((pose.height-ground)*100)/100):NaN;
   updateFlightMarker([lat,lng,pose.height],agl,ground,pose.heading,pose.horizontalFov);
-  core().followCamera(pose.point);
+  if(moved){manualMapPan=false;core().followCamera(pose.point)}
   const shot=core().getShot();
   setHud({waypoint:'Free camera',lens:lensLabel(shot),fps:fpsLabel(shot),
-   height:agl,heading:pose.heading,tilt:pose.tilt,fov:pose.horizontalFov});
+   approximate:sample&&(sample.lat!==lat||sample.lng!==lng),height:agl,heading:pose.heading,tilt:pose.tilt,fov:pose.horizontalFov});
  });
 }
 async function captureCameraPoint(){
@@ -418,10 +442,9 @@ async function captureCameraPoint(){
  capturingPoint=true;
  addCameraPoint.disabled=true;
  addCameraPoint.textContent='Saving…';
- const position=window.Cesium.Cartographic.fromDegrees(point[1],point[0],NaN);
+ let sampledHeight;
  try{
-  await window.Cesium.sampleTerrainMostDetailed(terrainProvider,[position]);
-  if(!Number.isFinite(position.height))throw Error('Missing terrain height');
+  sampledHeight=await sampleCameraGround(point);
  }catch{
   if(run===epoch&&shot===core().getShot())window.alert('Could not read terrain height. Try adding the waypoint again.');
   return;
@@ -431,14 +454,14 @@ async function captureCameraPoint(){
   addCameraPoint.disabled=playing;
  }
  if(run!==epoch||shot!==core().getShot()||!enabled||playing||overview)return;
- const height=Math.round((pose.height-position.height)*100)/100;
+ const height=Math.round((pose.height-sampledHeight)*100)/100;
  if(height<0||height>200){
   window.alert('Camera height is '+height+' m above terrain. Move within 0–200 m to add a waypoint.');
   return;
  }
  const points=route(shot);
  if(terrainSignature===JSON.stringify(points)&&terrainHeights.length===points.length){
-  terrainHeights.push(position.height);
+  terrainHeights.push(sampledHeight);
   terrainSignature=JSON.stringify([...points,point]);
  }
  core().appendPreviewWaypoint(point,height,tilt,heading,horizontalFov);
@@ -689,8 +712,8 @@ function installCameraNavigation(scene){
  controller.inertiaSpin=0;
  controller.inertiaTranslate=0;
  controller.inertiaZoom=0;
- controller.maximumMovementRatio=.018;
- controller.zoomFactor=1.5;
+ controller.maximumMovementRatio=.036;
+ controller.zoomFactor=3;
  controller.minimumZoomDistance=1;
  controller.enableCollisionDetection=false;
  const startNavigation=()=>{
@@ -731,9 +754,9 @@ function limitNavigation(scene,previous){
  if(!distance&&!angle)return;
  const ground=scene.globe.getHeight(previous);
  const agl=previous.height-(Number.isFinite(ground)?ground:0);
- const speed=Math.min(120,Math.max(10,agl*1.2));
+ const speed=Math.min(240,Math.max(20,agl*2.4));
  const move=distance>0?Math.min(1,speed*dt/distance):1;
- const turn=angle>0?Math.min(1,1.6*dt/angle):1;
+ const turn=angle>0?Math.min(1,3.2*dt/angle):1;
  if(move===1&&turn===1)return;
  camera.setView({
   destination:window.Cesium.Cartesian3.fromRadians(previous.longitude+dx*move,

@@ -140,14 +140,30 @@ test('adding a preview waypoint preserves target links and uses the free camera 
 test('free camera only recenters on motion and leaves orbit alone',()=>{
  let frame,moves=0;
  const scene={preRender:{addEventListener(fn){frame=fn}},screenSpaceCameraController:{enableCollisionDetection:true},
-  camera:{positionCartographic:{latitude:1,longitude:.2,height:50},heading:0,pitch:0}};
+  camera:{positionCartographic:{latitude:1,longitude:.2,height:1659},heading:0,pitch:0}};
  const ctx=context(['watchCamera','cameraPose'],{
   deg:180/Math.PI,lastCameraHorizontalFov:60,enabled:true,overview:false,playing:false,activeDrag:null,
-  capturingPoint:false,manualMapPan:false,addCameraPoint:{},groundAt:()=>0,updateFlightMarker(){},setHud(){},lensLabel(){},fpsLabel(){},
+  capturingPoint:false,manualMapPan:false,addCameraPoint:{},cameraGround:()=>null,updateFlightMarker(){},setHud(info){ctx.hud=info},lensLabel(){},fpsLabel(){},
   core:()=>({getShot:()=>({}),followCamera(){moves++}})
  });
  ctx.watchCamera(scene);frame();ctx.manualMapPan=true;frame();
  assert.equal(moves,1);assert.equal(ctx.manualMapPan,true);
+ assert.ok(Number.isNaN(ctx.hud.height));
+ ctx.cameraGround=()=>sample;
+ const sample={lat:180/Math.PI,lng:.2*(180/Math.PI),height:1547};frame();assert.equal(ctx.hud.height,112);assert.equal(moves,1);
  scene.camera.heading=1;frame();assert.equal(moves,2);assert.equal(ctx.manualMapPan,false);
  ctx.overview=true;scene.camera.heading=2;frame();assert.equal(moves,2);assert.equal(ctx.addCameraPoint.hidden,true);
+});
+
+test('free camera refreshes terrain at rest and reuses the exact sample',async()=>{
+ let requests=0;
+ const ctx=context(['cameraGround'],{async sampleCameraGround(){requests++;return 1547}});
+ const scene={},point=[59,10];
+ assert.equal(ctx.cameraGround(scene,point),null);
+ assert.equal(ctx.cameraGround(scene,point),null);
+ await new Promise(resolve=>setImmediate(resolve));
+ const sample=ctx.cameraGround(scene,point);
+ assert.equal(1659-sample.height,112);
+ assert.equal(ctx.cameraGround(scene,[60,11]),null);
+ assert.equal(requests,1);
 });

@@ -86,8 +86,8 @@ test('horizon drag and rotation stay bounded even after a stalled frame', () => 
   camera.heading += 2;
   events.render();
   const {destination:[lon,,height],orientation} = views[0];
-  assert.ok(Math.hypot((lon-.2)*6378137*Math.cos(1),height-40) <= 1.801);
-  assert.ok(orientation.heading > .1 && orientation.heading <= .181);
+  assert.ok(Math.hypot((lon-.2)*6378137*Math.cos(1),height-40) <= 3.601);
+  assert.ok(orientation.heading > .1 && orientation.heading <= .261);
 });
 
 test('small drags and heading changes across north keep the native pose', () => {
