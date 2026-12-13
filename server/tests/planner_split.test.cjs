@@ -122,3 +122,32 @@ test('Orbit overview frames the entire route on wide and narrow screens while st
  const single=calls[4][1];
  assert.ok(Math.abs(single.range*Math.sin(-single.pitch)-115)<1e-10);
 });
+
+test('adding a preview waypoint preserves target links and uses the free camera bearing',()=>{
+ const shot={target:[59,10],route:[[59,11]],waypointCones:[{mode:'target'}]};
+ let saves=0;
+ const ctx=context(['appendPreviewWaypoint'],{
+  getShot:()=>shot,coordsOk:()=>true,cones:s=>s.waypointCones,lensFov:()=>60,
+  defaultCone:bearing=>({mode:'manual',bearing}),activeWaypoint:0,selectedMapObject:null,
+  selectedWaypoints:new Set([0]),selectingWaypoints:true,render(){},renderMap(){},scheduleSave(){saves++}
+ },planner);
+ ctx.appendPreviewWaypoint([59,12],45,-12,207,60);
+ assert.deepEqual(shot.route,[[59,11],[59,12]]);
+ assert.deepEqual(shot.waypointCones,[{mode:'target'},{mode:'manual',bearing:207,altitudeAGL:45,tilt:-12,fov:60,lensAuto:true}]);
+ assert.equal(ctx.activeWaypoint,1);assert.equal(saves,1);
+});
+
+test('free camera only recenters on motion and leaves orbit alone',()=>{
+ let frame,moves=0;
+ const scene={preRender:{addEventListener(fn){frame=fn}},screenSpaceCameraController:{enableCollisionDetection:true},
+  camera:{positionCartographic:{latitude:1,longitude:.2,height:50},heading:0,pitch:0}};
+ const ctx=context(['watchCamera','cameraPose'],{
+  deg:180/Math.PI,lastCameraHorizontalFov:60,enabled:true,overview:false,playing:false,activeDrag:null,
+  capturingPoint:false,manualMapPan:false,addCameraPoint:{},groundAt:()=>0,updateFlightMarker(){},setHud(){},lensLabel(){},fpsLabel(){},
+  core:()=>({getShot:()=>({}),followCamera(){moves++}})
+ });
+ ctx.watchCamera(scene);frame();ctx.manualMapPan=true;frame();
+ assert.equal(moves,1);assert.equal(ctx.manualMapPan,true);
+ scene.camera.heading=1;frame();assert.equal(moves,2);assert.equal(ctx.manualMapPan,false);
+ ctx.overview=true;scene.camera.heading=2;frame();assert.equal(moves,2);assert.equal(ctx.addCameraPoint.hidden,true);
+});

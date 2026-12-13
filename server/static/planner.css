@@ -1056,7 +1056,7 @@
  min-height:31px;padding:6px 8px;font-size:10px;
  background:#26382e;border:1px solid #47705a;color:#d6f0dc;
 }
-.offset-planner .shot-preview-panel #sim-expand[hidden]{display:none!important}
+.offset-planner .shot-preview-panel :is(#sim-add-camera-point,#sim-expand)[hidden]{display:none!important}
 .offset-planner .shot-preview-panel.sim-expanded{
  position:fixed!important;inset:0!important;z-index:10000!important;
  display:flex;flex-direction:column;gap:5px;

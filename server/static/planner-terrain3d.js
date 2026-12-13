@@ -11,7 +11,7 @@ let playing=false,raf=0,lastTime=0,playElapsed=0,activeDrag=null,dragHandler=nul
 let activeFlightPlan=null;
 let overview=false,orbitBounds=null,buildingEpoch=0,visibleBuildingTiles=0;
 let currentImageryLayer=null,flightMarker=null,flightRadiusCircle=null;
-let splitMap=null,splitDrone=null,splitArrow=null,splitFov=null,splitMounts=[],splitNeedsFit=false;
+let splitMap=null,splitDrone=null,splitArrow=null,splitFov=null,splitMounts=[];
 let sunSnapshot=null,duskAmount=0,cameraFocus=false,aimPreviewFrame=0;
 function heightRadiusVisible(){
  try{return localStorage.getItem('offset-planner-drone-radius-visible-v1')!=='off'}
@@ -136,7 +136,7 @@ async function sampleRouteTerrain(run){
   if(!enabled||!viewer||run!==epoch||request!==terrainEpoch)return;
   terrainHeights=positions.map(p=>Number.isFinite(p.height)?p.height:0);
   renderRoute();
-  if(!playing)showCamera();
+  if(!playing&&!viewer.scene.screenSpaceCameraController.enableCollisionDetection)showCamera();
  }catch(error){
   if(run!==epoch||request!==terrainEpoch||!enabled)return;
   console.warn('OFFSET terrain height sample:',error);
@@ -257,6 +257,10 @@ function updateFlightMarker(position,aglHeight,terrainHeight,cameraHeading=viewe
  }
  const C=window.Cesium;
  syncSplitMap(position[0],position[1],aglHeight,cameraHeading,horizontalFov);
+ if(playing&&!overview&&!manualMapPan&&performance.now()-lastFollowTime>=50){
+  lastFollowTime=performance.now();
+  core().followCamera(position.slice(0,2));
+ }
  if(flightMarker){
   flightMarker.position=C.Cartesian3.fromDegrees(position[1],position[0],position[2]);
   flightMarker.show=overview;
@@ -350,9 +354,101 @@ function adaptiveQuality(now,dt){
 }
 // Dock the real planner map and its existing controls, preserving Leaflet's
 // editable waypoint markers, targets, cones, guards and all event bindings.
+const addCameraPoint=$('sim-add-camera-point');
+let capturingPoint=false,manualMapPan=false,lastFollowTime=0;
+function setupCameraMap(){
+ const main=core()?.getMap();
+ if(!main||!window.L)return;
+ const color='#329bff';
+ splitFov=L.polygon([],{color,weight:1.4,fillColor:color,fillOpacity:.17,interactive:false}).addTo(main);
+ splitArrow=L.polyline([],{color,weight:2,interactive:false}).addTo(main);
+ splitDrone=L.circleMarker([0,0],{radius:6,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false}).addTo(main);
+ main.on('dragstart zoomstart',pauseMapFollow);
+}
+function pauseMapFollow(){manualMapPan=true}
+function clearCameraMap(){
+ core()?.getMap()?.off('dragstart zoomstart',pauseMapFollow);
+ splitDrone?.remove();
+ splitArrow?.remove();
+ splitFov?.remove();
+ splitDrone=splitArrow=splitFov=null;
+ addCameraPoint.hidden=true;
+}
+function cameraPose(camera){
+ const position=camera.positionCartographic;
+ return {
+  point:[position.latitude*deg,position.longitude*deg],
+  height:position.height,heading:(camera.heading*deg+360)%360,
+  tilt:camera.pitch*deg,horizontalFov:lastCameraHorizontalFov??fov(core()?.getShot())
+ };
+}
+function watchCamera(scene){
+ let previous=null;
+ scene.preRender.addEventListener(()=>{
+  if(addCameraPoint.hidden!==(overview||!enabled))addCameraPoint.hidden=overview||!enabled;
+  if(addCameraPoint.disabled!==(capturingPoint||playing))addCameraPoint.disabled=capturingPoint||playing;
+  if(!enabled||overview||playing||activeDrag||!scene.screenSpaceCameraController.enableCollisionDetection){
+   previous=null;
+   return;
+  }
+  const pose=cameraPose(scene.camera);
+  const [lat,lng]=pose.point;
+  if(previous&&previous.point[0]===lat&&previous.point[1]===lng&&previous.height===pose.height&&
+     previous.heading===pose.heading&&previous.tilt===pose.tilt)return;
+  previous=pose;
+  manualMapPan=false;
+  const ground=groundAt(pose.point,null);
+  const agl=Math.max(0,pose.height-ground);
+  updateFlightMarker([lat,lng,pose.height],agl,ground,pose.heading,pose.horizontalFov);
+  core().followCamera(pose.point);
+  const shot=core().getShot();
+  setHud({waypoint:'Free camera',lens:lensLabel(shot),fps:fpsLabel(shot),
+   height:agl,heading:pose.heading,tilt:pose.tilt,fov:pose.horizontalFov});
+ });
+}
+async function captureCameraPoint(){
+ if(!viewer||overview||playing||capturingPoint||!terrainProvider)return;
+ const shot=core().getShot(),run=epoch,pose=cameraPose(viewer.camera);
+ const {point,heading,horizontalFov}=pose;
+ const tilt=Math.round(pose.tilt*1000)/1000;
+ if(tilt < -85||tilt>35){
+  window.alert('Set camera tilt between −85° and 35° to add a waypoint.');
+  return;
+ }
+ capturingPoint=true;
+ addCameraPoint.disabled=true;
+ addCameraPoint.textContent='Saving…';
+ const position=window.Cesium.Cartographic.fromDegrees(point[1],point[0],NaN);
+ try{
+  await window.Cesium.sampleTerrainMostDetailed(terrainProvider,[position]);
+  if(!Number.isFinite(position.height))throw Error('Missing terrain height');
+ }catch{
+  if(run===epoch&&shot===core().getShot())window.alert('Could not read terrain height. Try adding the waypoint again.');
+  return;
+ }finally{
+  capturingPoint=false;
+  addCameraPoint.textContent='+ WP';
+  addCameraPoint.disabled=playing;
+ }
+ if(run!==epoch||shot!==core().getShot()||!enabled||playing||overview)return;
+ const height=Math.round((pose.height-position.height)*100)/100;
+ if(height<0||height>200){
+  window.alert('Camera height is '+height+' m above terrain. Move within 0–200 m to add a waypoint.');
+  return;
+ }
+ const points=route(shot);
+ if(terrainSignature===JSON.stringify(points)&&terrainHeights.length===points.length){
+  terrainHeights.push(position.height);
+  terrainSignature=JSON.stringify([...points,point]);
+ }
+ core().appendPreviewWaypoint(point,height,tilt,heading,horizontalFov);
+ core().followCamera(point);
+ status('Added WP '+shot.route.length+' · '+height+' m AGL');
+}
+addCameraPoint.addEventListener('click',captureCameraPoint);
 function splitIsActive(){return enabled&&$('sim-layout').value==='split'}
 function syncSplitMap(lat,lng,agl,heading,horizontalFov=fov(core()?.getShot())){
- if(!splitMap||!splitIsActive()||!Number.isFinite(lat)||!Number.isFinite(lng))return;
+ if(!Number.isFinite(lat)||!Number.isFinite(lng))return;
  const at=[lat,lng];
  if(splitDrone)splitDrone.setLatLng(at);
  if(splitArrow){
@@ -412,14 +508,7 @@ function setupSplitMap(){
   node.parentNode.insertBefore(placeholder,node);
   splitMounts.push({node,placeholder});host.append(node);
  }
- splitMap=main;splitNeedsFit=true;
- if(window.L){
-  splitFov=window.L.polygon([],{color:'#75bff2',weight:1.2,fillColor:'#75bff2',fillOpacity:.12,interactive:false}).addTo(main);
-  splitDrone=window.L.circleMarker([0,0],{radius:6,color:'#fff',weight:2,
-   fillColor:'#f4ad54',fillOpacity:1,interactive:false}).addTo(main);
-  splitArrow=window.L.polyline([[0,0],[0,0]],{color:'#ffaf68',weight:2,
-   opacity:.9,interactive:false}).addTo(main);
- }
+ splitMap=main;
  redrawSplitMap();
 }
 function applySplitLayout(){
@@ -434,7 +523,7 @@ function applySplitLayout(){
   requestAnimationFrame(()=>{
    if(!splitMap)return;
    splitMap.invalidateSize({pan:false});
-   if(splitNeedsFit){splitNeedsFit=false;$('fit-route').click()}
+   if(!overview)core().followCamera(cameraPose(viewer.camera).point);
   });
  }else clearSplitMap();
  if(viewer&&!viewer.isDestroyed())requestAnimationFrame(()=>{
@@ -444,11 +533,8 @@ function applySplitLayout(){
 }
 function clearSplitMap(){
  const main=splitMap;
- if(splitDrone)splitDrone.remove();
- if(splitArrow)splitArrow.remove();
- if(splitFov)splitFov.remove();splitFov=null;
  cameraFocus=false;syncCameraFocus();
- splitDrone=null;splitArrow=null;splitMap=null;splitNeedsFit=false;
+ splitMap=null;
  for(const {node,placeholder} of splitMounts)placeholder.replaceWith(node);
  splitMounts=[];
  $('sim-split-map').hidden=true;
@@ -1019,6 +1105,7 @@ function play(){
  const plan=flightData();
  if(plan.points.length<2||plan.total<=0){status('Add two different waypoints to play a camera flight.');return}
  if(playElapsed>=plan.total)playElapsed=0;
+ manualMapPan=false;
  activeFlightPlan=plan;
  playing=true;lastTime=0;frameInterval=16;clearTimeout(stillQualityTimer);cameraMoving=true;applyQuality();updatePlayButton();
  function frame(now){
@@ -1232,6 +1319,8 @@ async function initialise(run){
   scene3DOnly:true,requestRenderMode:false
  });
  installCameraNavigation(viewer.scene);
+ setupCameraMap();
+ watchCamera(viewer.scene);
  currentImageryLayer=layer;
  adaptivePenalty=0;cameraMoving=false;
  viewer.camera.moveStart.addEventListener(()=>{
@@ -1290,7 +1379,7 @@ function destroy(){
  if(dragHandler){dragHandler.destroy();dragHandler=null}
  if(viewer){viewer.destroy();viewer=null}
  lastCameraHorizontalFov=null;orbitBounds=null;
- clearSplitMap();sunSnapshot=null;duskAmount=0;
+ clearCameraMap();clearSplitMap();sunSnapshot=null;duskAmount=0;
  currentImageryLayer=null;flightMarker=null;flightRadiusCircle=null;
  activeDrag=null;
 }
@@ -1436,6 +1525,8 @@ $('sim-seek').addEventListener('input',event=>scrubFlight(event.target.value));
 $('sim-reset').addEventListener('click',resetCamera);
 $('sim-view').addEventListener('change',event=>{
  stop();overview=event.target.value==='overview';showCamera();
+ const points=route(core().getShot());
+ core().followCamera(points[core().getActiveWaypoint()]||points[0],overview?points:null);
  status(overview?'Orbit overview · framing the whole route':'Drone camera: view from the selected waypoint.');
  window.OFFSETPlannerReference?.refresh();
 });

@@ -751,7 +751,7 @@ function initBasemap(){
  setBasemap(standardMap());
  if(basemapPicker.value!=='standard')applyBasemapStyle(basemapPicker.value);
 }
-function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);map.createPane('waypoints').style.zIndex='640';initBasemap();map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
+function initMap(){if(!window.L){$('map-help').textContent='Map library unavailable. Check internet connection.';return}map=L.map('planner-map',{zoomControl:true}).setView([59.9139,10.7522],12);map.createPane('waypoints').style.zIndex='640';initBasemap();map.on('click',e=>{const shot=getShot();if(!shot||selectingWaypoints)return;const p=[e.latlng.lat,e.latlng.lng];if(tool==='route'){shot.route.push(p);activeWaypoint=shot.route.length-1;cones(shot);renderMap();scheduleSave()}else if(tool==='camera'){shot.target=p;renderMap();scheduleSave()}else if(tool==='marshal'){addMarshal(p)}else if(tool==='text'){addTextBox(p)}});setupSketchEvents();setupMeasurement();document.dispatchEvent(new CustomEvent('offset:planner-map-ready',{detail:{map}}));map.on('moveend',()=>{if(current&&!loading&&!followingCamera)scheduleSave()});window.addEventListener('orientationchange',()=>setTimeout(()=>map.invalidateSize(),350));window.addEventListener('resize',()=>map.invalidateSize());}
 
 function setupSketchEvents(){
  if(!map)return;
@@ -1049,6 +1049,39 @@ $('pdf-shot-form').onsubmit=async event=>{
  }catch(error){alert('PDF export failed: '+(error.message||'Please try again'))}
  finally{pdfExportBusy=false;$('pdf-shot-form').querySelectorAll('input,button').forEach(control=>control.disabled=false);button.textContent='Open PDF';updatePDFSelection()}
 };
+let followingCamera=false;
+function followCamera(point,routePoints){
+ if(!map||!coordsOk(point))return;
+ followingCamera=true;
+ try{
+  const options={animate:false};
+  if(routePoints?.length>1){
+   map.fitBounds(routePoints,{...options,padding:[32,32],maxZoom:map.getZoom()});
+  }else if(map.latLngToContainerPoint(point).distanceTo(map.getSize().divideBy(2))>=1){
+   map.panTo(point,options);
+  }
+ }finally{followingCamera=false}
+}
+function appendPreviewWaypoint(point,altitudeAGL,tilt,bearing,horizontalFov){
+ const shot=getShot();
+ if(!shot||!coordsOk(point))return;
+ const cone=defaultCone(bearing);
+ cone.altitudeAGL=altitudeAGL;
+ cone.tilt=tilt;
+ cone.fov=horizontalFov;
+ const lens=lensFov(shot);
+ cone.lensAuto=!!lens&&Math.abs(lens-horizontalFov)<.01;
+ const existing=cones(shot);
+ shot.route.push(point);
+ existing.push(cone);
+ activeWaypoint=shot.route.length-1;
+ selectedMapObject=null;
+ selectedWaypoints.clear();
+ selectingWaypoints=false;
+ render();
+ renderMap();
+ scheduleSave();
+}
 function moveWaypointFromPreview(index,point){
  const shot=getShot();
  if(!shot||!coordsOk(point)||index<0||index>=shot.route.length)return;
@@ -1058,7 +1091,7 @@ function moveTargetFromPreview(point){
  const shot=getShot();if(!shot||!coordsOk(point))return;
  shot.target=point;renderMap();scheduleSave();
 }
-window.OFFSETPlanner={getShot,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
+window.OFFSETPlanner={getShot,followCamera,appendPreviewWaypoint,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
  setActiveWaypoint:selectWaypoint,moveWaypoint:moveWaypointFromPreview,moveTarget:moveTargetFromPreview,
  getBearing:()=>{const shot=getShot();return shot?effectiveBearing(shot):0},save:scheduleSave,renderMap,render,coordsOk,lensFov,setShotLens,captureFormatChanged,shotTime,setShotTime};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&saveTimer){clearTimeout(saveTimer);saveTimer=null;saveNow(current)}});start();
