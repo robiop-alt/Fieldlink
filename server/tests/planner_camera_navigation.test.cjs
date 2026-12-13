@@ -13,7 +13,11 @@ function setup(ground) {
   const camera = {
     positionCartographic: { longitude: .2, latitude: 1, height: -5 },
     heading: .1, pitch: -.2, roll: 0,
-    setView: view => views.push(view)
+    setView(view) {
+      views.push(view);
+      const [longitude, latitude, height] = view.destination;
+      this.positionCartographic = { longitude, latitude, height };
+    }
   };
   const scene = {
     camera,
@@ -55,7 +59,7 @@ test('only free navigation clamps the camera above loaded ground and preserves o
   assert.equal(views[0].orientation.heading, camera.heading);
   assert.equal(views[0].orientation.pitch, camera.pitch);
 
-  camera.positionCartographic.height = 55;
+  assert.equal(camera.positionCartographic.height, 43);
   events.render();
   assert.equal(views.length, 1);
 
@@ -70,4 +74,29 @@ test('manual drag uses the ellipsoid floor when terrain tiles are unavailable', 
   events.pointermove({ buttons: 1, pointerType: 'mouse' });
   events.render();
   assert.deepEqual(views[0].destination, [.2, 1, 1]);
+});
+
+test('horizon drag and rotation stay bounded even after a stalled frame', () => {
+  const { camera, controller, events, views } = setup(10);
+  camera.positionCartographic.height = 40;
+  events.touchmove();
+  controller._offsetPose.time -= 2000;
+  camera.positionCartographic.longitude += .02;
+  camera.positionCartographic.height = 8000;
+  camera.heading += 2;
+  events.render();
+  const {destination:[lon,,height],orientation} = views[0];
+  assert.ok(Math.hypot((lon-.2)*6378137*Math.cos(1),height-40) <= 1.801);
+  assert.ok(orientation.heading > .1 && orientation.heading <= .181);
+});
+
+test('small drags and heading changes across north keep the native pose', () => {
+  const { camera, events, views } = setup(0);
+  camera.positionCartographic.height = 20;
+  camera.heading = 2*Math.PI-.001;
+  events.wheel();
+  camera.heading = .001;
+  camera.positionCartographic.height += .03;
+  events.render();
+  assert.equal(views.length,0);
 });

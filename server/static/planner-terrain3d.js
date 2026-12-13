@@ -689,12 +689,14 @@ function installCameraNavigation(scene){
  controller.inertiaSpin=0;
  controller.inertiaTranslate=0;
  controller.inertiaZoom=0;
- controller.maximumMovementRatio=.025;
- controller.zoomFactor=1.8;
+ controller.maximumMovementRatio=.018;
+ controller.zoomFactor=1.5;
  controller.minimumZoomDistance=1;
  controller.enableCollisionDetection=false;
  const startNavigation=()=>{
-  if(!playing&&controller.enableInputs)controller.enableCollisionDetection=true;
+  if(playing||!controller.enableInputs)return;
+  if(!controller.enableCollisionDetection)controller._offsetPose=navigationPose(scene.camera);
+  controller.enableCollisionDetection=true;
  };
  scene.canvas.addEventListener('wheel',startNavigation,{passive:true,capture:true});
  scene.canvas.addEventListener('touchmove',startNavigation,{passive:true,capture:true});
@@ -702,8 +704,41 @@ function installCameraNavigation(scene){
   if(event.buttons||event.pointerType==='touch')startNavigation();
  },{passive:true,capture:true});
  scene.preRender.addEventListener(()=>{
+  if(controller.enableCollisionDetection&&controller.enableInputs&&!playing){
+   limitNavigation(scene,controller._offsetPose);
+   keepCameraAboveGround(scene);
+   controller._offsetPose=navigationPose(scene.camera);
+  }else controller._offsetPose=null;
   window.OFFSETMatch?.draw(scene);
-  if(controller.enableCollisionDetection&&controller.enableInputs&&!playing)keepCameraAboveGround(scene);
+ });
+}
+function navigationPose(camera){
+ const {longitude,latitude,height}=camera.positionCartographic;
+ return {longitude,latitude,height,heading:camera.heading,pitch:camera.pitch,roll:camera.roll,time:Date.now()};
+}
+function limitNavigation(scene,previous){
+ if(!previous)return;
+ // A distant horizon pick can turn a tiny drag into a kilometre-scale orbit.
+ // Bound the actual camera displacement before rendering, including after a stalled frame.
+ const camera=scene.camera,next=navigationPose(camera);
+ const dt=Math.max(.008,Math.min(.05,(next.time-previous.time)/1000));
+ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+ const dx=wrap(next.longitude-previous.longitude),dy=next.latitude-previous.latitude;
+ const dz=next.height-previous.height;
+ const distance=Math.hypot(dx*Math.cos(previous.latitude)*6378137,dy*6378137,dz);
+ const dh=wrap(next.heading-previous.heading),dp=next.pitch-previous.pitch,dr=wrap(next.roll-previous.roll);
+ const angle=Math.hypot(dh,dp,dr);
+ if(!distance&&!angle)return;
+ const ground=scene.globe.getHeight(previous);
+ const agl=previous.height-(Number.isFinite(ground)?ground:0);
+ const speed=Math.min(120,Math.max(10,agl*1.2));
+ const move=distance>0?Math.min(1,speed*dt/distance):1;
+ const turn=angle>0?Math.min(1,1.6*dt/angle):1;
+ if(move===1&&turn===1)return;
+ camera.setView({
+  destination:window.Cesium.Cartesian3.fromRadians(previous.longitude+dx*move,
+   previous.latitude+dy*move,previous.height+dz*move),
+  orientation:{heading:previous.heading+dh*turn,pitch:previous.pitch+dp*turn,roll:previous.roll+dr*turn}
  });
 }
 function keepCameraAboveGround(scene){
