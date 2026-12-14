@@ -72,3 +72,21 @@ test('sheet sharing works without canShare and offers a fallback on unsupported 
  await shareSheet({share:async()=>{throw {name:'NotAllowedError'}}},file,fallback);
  assert.equal(failures,2);
 });
+
+test('Google snapshot flips framebuffer rows and restores the read framebuffer',()=>{
+ const previous={},bindings=[];
+ let saved;
+ const gl={drawingBufferWidth:1,drawingBufferHeight:2,READ_FRAMEBUFFER:1,READ_FRAMEBUFFER_BINDING:2,
+  RGBA:3,UNSIGNED_BYTE:4,isContextLost:()=>false,getParameter:()=>previous,
+  bindFramebuffer:(target,value)=>bindings.push([target,value]),
+  readPixels:(x,y,w,h,format,type,pixels)=>pixels.set([10,20,30,255,40,50,60,255])};
+ const ctx={createImageData:()=>({data:new Uint8ClampedArray(8)}),putImageData:image=>{saved=image.data}};
+ const scope={window:{},document:{getElementById:()=>null,createElement:()=>({getContext:()=>ctx})}};
+ vm.runInNewContext(source,scope);
+ scope.window.OFFSETSceneAnalysis.googleSnapshot({getContext:()=>gl});
+ assert.deepEqual([...saved],[40,50,60,255,10,20,30,255]);
+ assert.deepEqual(bindings,[[1,null],[1,previous]]);
+ gl.readPixels=()=>{throw Error('read failed')};
+ assert.throws(()=>scope.window.OFFSETSceneAnalysis.googleSnapshot({getContext:()=>gl}),/read failed/);
+ assert.equal(bindings.at(-1)[1],previous);
+});
