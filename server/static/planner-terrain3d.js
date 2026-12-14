@@ -320,7 +320,9 @@ function applyQuality(){
  viewer.resolutionScale=Math.min(pixelCap,Math.max(.64,base-penalty-(navigating ? .12 : 0)));
  const error=performanceMode?27:setting==='quality'?(moving?10:7):(moving?profile.movingError+Math.round(penalty*35):profile.stillError);
  if(buildingTileset){
-  buildingTileset.maximumScreenSpaceError=error;
+  // Ask for finer source geometry while inspecting a shot. Protect free navigation.
+  const refine=cinematicStage&&$('cine-detail').checked&&!performanceMode&&!navigating;
+  buildingTileset.maximumScreenSpaceError=refine?Math.max(4,error*(playing ? .8 : .55)):error;
   buildingTileset.cacheBytes=profile.cache*1024*1024;
   buildingTileset.maximumCacheOverflowBytes=Math.min(64,profile.cache/4)*1024*1024;
   buildingTileset.foveatedScreenSpaceError=true;
@@ -730,9 +732,13 @@ if(cinematicPanel){
      <output for="cine-mix" id="cine-percent">85%</output>
     </label>
     <label><input type="checkbox" id="cine-clouds" checked> Clouds</label>
+    <label style="display:flex;align-items:center;gap:6px;min-height:34px;white-space:nowrap" title="Local neural sharpening and finer 3D detail where available">
+     <input type="checkbox" id="cine-detail"> AI Detail
+    </label>
    </div>
   </div>`);
- $('cine-on').addEventListener('change',syncCinematic);
+ $('cine-on').addEventListener('change',()=>{syncCinematic();applyQuality()});
+ $('cine-detail').addEventListener('change',applyQuality);
  $('cine-mix').addEventListener('input',()=>{$('cine-percent').textContent=$('cine-mix').value+'%'});
 }
 const cinematicShader=`
@@ -742,9 +748,32 @@ uniform float strength;
 uniform float lookBias;
 uniform float night;
 uniform float clouds;
+uniform float detailAmount;
 uniform vec3 lightRay;
 in vec2 v_textureCoordinates;
 
+// 3x3 luminance residual network, 8 ReLU units trained on synthetic
+// facade patterns with blur and noise. Center subtraction preserves flat colors.
+float cineLuma(vec2 uv){
+ return dot(texture(colorTexture,uv).rgb,vec3(.2126,.7152,.0722));
+}
+float cineDetail(vec2 uv,vec3 center){
+ vec2 d=1./vec2(textureSize(colorTexture,0));
+ float c=dot(center,vec3(.2126,.7152,.0722));
+ vec4 a=vec4(cineLuma(uv-d),cineLuma(uv-vec2(0.,d.y)),
+             cineLuma(uv+d*vec2(1.,-1.)),cineLuma(uv-vec2(d.x,0.)))-c;
+ vec4 b=vec4(cineLuma(uv+vec2(d.x,0.)),cineLuma(uv+d*vec2(-1.,1.)),
+             cineLuma(uv+vec2(0.,d.y)),cineLuma(uv+d))-c;
+ float h0=max(0.,dot(a,vec4(-0.098665,0.309979,-0.473600,-0.337609))+dot(b,vec4(0.317112,0.352282,-0.586838,0.058793))+(-0.169368))-(0.000000);
+ float h1=max(0.,dot(a,vec4(-0.181987,-0.423918,-0.531068,-0.327356))+dot(b,vec4(-0.011561,-0.488353,0.181143,-0.647351))+(0.069442))-(0.069442);
+ float h2=max(0.,dot(a,vec4(-0.613039,0.045399,-0.682443,-0.150985))+dot(b,vec4(0.098813,-0.382762,0.156819,-0.787250))+(0.062701))-(0.062701);
+ float h3=max(0.,dot(a,vec4(-0.236764,-1.236175,-1.026961,-0.392785))+dot(b,vec4(-1.251164,-0.439663,-0.946794,0.129451))+(0.094608))-(0.094608);
+ float h4=max(0.,dot(a,vec4(-0.556994,-0.130021,-0.800849,0.987990))+dot(b,vec4(-0.151123,-1.021519,-0.191446,0.117264))+(0.083159))-(0.083159);
+ float h5=max(0.,dot(a,vec4(0.680661,-0.232163,0.622259,-0.157436))+dot(b,vec4(-0.255695,0.423799,-0.024673,0.646259))+(0.073183))-(0.073183);
+ float h6=max(0.,dot(a,vec4(-0.523047,0.232903,0.423696,0.209956))+dot(b,vec4(-0.269982,0.313772,-0.065240,-0.289850))+(-0.217274))-(0.000000);
+ float h7=max(0.,dot(a,vec4(0.197943,0.224863,0.140673,-0.126886))+dot(b,vec4(-0.348597,0.507488,-0.109013,0.253108))+(-0.260963))-(0.000000);
+ return dot(vec4(h0,h1,h2,h3),vec4(0.035415,0.167435,0.280019,-0.237917))+dot(vec4(h4,h5,h6,h7),vec4(0.274648,-0.342072,0.340037,-0.106011));
+}
 float cineHash(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
  q+=dot(q,q.yzx+33.33);
@@ -785,6 +814,10 @@ void main(){
   rgb+=vec3(1.,.85,.65)*(.15*pow(facing,12.)+.36*pow(facing,240.))*(1.-night);
   rgb=mix(src.rgb,rgb,smoothstep(-.16,-.01,altitude));
  }else{
+  if(detailAmount>0.){
+   float correction=clamp(cineDetail(uv,src.rgb),-.095,.095);
+   rgb=clamp(rgb+correction*detailAmount,0.,1.);
+  }
   float metres=length(eye.xyz)/max(abs(eye.w),.000001);
   float haze=min(.58,1.-exp(-max(metres-50.,0.)*.00025));
   rgb=mix(rgb,horizon,haze);
@@ -816,6 +849,7 @@ function syncCinematic(){
    uniforms:{
     strength:()=>Number($('cine-mix').value)/100,
     lookBias:()=>Number($('cine-look').value),
+    detailAmount:()=>$('cine-detail').checked?1:0,
     clouds:()=>$('cine-clouds').checked?1:0,
     night:()=>duskAmount,
     lightRay:()=>C.Cartesian3.negate(scene.light.direction,direction)
