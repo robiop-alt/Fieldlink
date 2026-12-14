@@ -63,7 +63,10 @@ ui.innerHTML=`<summary style="cursor:pointer;font-weight:600">AI Scene Analysis 
  <p id="scene-state"></p>
  <div id="scene-existing" hidden><label><input type="checkbox" id="scene-use"> Apply to this shot</label>
  <button type="button" class="secondary" id="scene-clear">Remove analysis</button></div>
- <label>Reference source<select id="scene-source"><option>Re:Earth · 6 route frames</option><option>My photos or video</option></select></label>
+ <label>Reference source<select id="scene-source"><option>Aerial photos · Wikimedia Commons</option><option>My photos or video</option></select></label>
+ <div id="air-panel">
+ <div style="display:flex;gap:6px"><input id="air-place" aria-label="Place" placeholder="Place, e.g. Oslo" maxlength="60" style="min-width:0"><button type="button" id="air-search">Search</button></div>
+ <div id="air-list" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:260px;overflow:auto;margin-top:8px"></div></div>
  <input hidden id="scene-media" type="file" accept="image/*,video/*" multiple style="max-width:100%">
  <p id="scene-source-info"></p>
  <button type="button" class="secondary" id="scene-export">Export for ChatGPT</button>
@@ -120,11 +123,12 @@ $('scene-file').onchange=async e=>{
 $('scene-use').onchange=e=>store({...read(id),enabled:e.target.checked});
 $('scene-clear').onclick=()=>store(null);
 source.onchange=()=>{
- reset();media.hidden=!source.selectedIndex;
- $('scene-source-info').textContent=media.hidden?'Uses a separate open 3D scene, even with Google selected. No reference overlay or Google imagery.':'Choose 1–6 photos or one video you can share. No Google map captures.';
+ reset();media.hidden=!source.selectedIndex;$('air-panel').hidden=!media.hidden;
+ $('scene-source-info').textContent=media.hidden?'Search by place name only. These are location references, not route frames. No coordinates are sent.':'Choose 1–6 photos or one video you can share. No Google map captures.';
 };
 new MutationObserver(()=>{
  if(dialog.open){
+  if(id!==api.plan().shot?.id){request?.abort();photos=[];results.replaceChildren();place.value=''}
   id=api.plan().shot?.id;refresh();source.onchange();note.textContent='';
  }else{
   task?.abort();reset();media.value='';$('scene-text').value='';
@@ -166,92 +170,98 @@ async function ownFrames(files,add,signal){
   }finally{el.removeAttribute('src');if(video)el.load();URL.revokeObjectURL(src)}
  }
 }
-function abortable(promise,signal){
- return new Promise((resolve,reject)=>{
-  function abort(){reject(new DOMException('Stopped','AbortError'))}
-  if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
-  promise.then(resource=>{
-   if(signal.aborted)resource.destroy?.();else resolve(resource);
-  },reject).finally(()=>signal.removeEventListener('abort',abort));
- });
+const place=$('air-place'),results=$('air-list'),search=$('air-search');
+let photos=[],request;
+function selected(){return photos.filter(p=>p.check.checked)}
+function photoRecord(page){
+ const info=page.imageinfo?.[0],meta=info?.extmetadata;
+ const license=meta?.LicenseShortName?.value||'',src=info?.thumburl;
+ if(!/\.(jpe?g|png)$/i.test(page.title)||!/^https:\/\/(thumb|upload)\.wikimedia\.org\//.test(src))return null;
+ if(!/^(CC BY(-SA)? [1-4]\.0|CC BY-SA 2\.5|CC0|Public domain)$/.test(license))return null;
+ const author=(meta.Artist?.value||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+ if(!author||author.length>160)return null;
+ const year=meta.DateTimeOriginal?.value?.match(/\b(?:19|20)\d{2}\b/)?.[0]||'';
+ return {src,license,author,year,title:page.title.slice(5),link:'https://commons.wikimedia.org/?curid='+page.pageid,
+  terms:license.startsWith('CC BY')?'creativecommons.org/licenses/'+license.slice(3).toLowerCase().replace(' ','/')+'/':license};
 }
-// A separate canvas with an explicit source list. Never copy the main viewer.
-async function routeFrames(plan,add,signal){
- const C=window.Cesium,canvas=document.createElement('canvas');
- canvas.width=width;canvas.height=height;
- const host=document.createElement('div');host.append(canvas);
- const scene=new C.Scene({canvas,contextOptions:{webgl:{preserveDrawingBuffer:true,antialias:false}}});
+search.onclick=async()=>{
+ const name=place.value.replace(/[^\p{L}\p{N} -]/gu,' ').trim();
+ if(!name){note.textContent='Enter a place name.';return}
+ reset();photos=[];results.replaceChildren();search.disabled=true;
+ request=new AbortController();
+ const timer=setTimeout(()=>request.abort(),20000);
+ note.textContent='Searching Wikimedia Commons…';
  try{
-  scene.rethrowRenderErrors=true;
-  scene.backgroundColor=C.Color.fromCssColorString('#b1d2e7');
-  scene.globe=new C.Globe(C.Ellipsoid.WGS84);
-  scene.globe.baseColor=C.Color.fromCssColorString('#84917b');
-  scene.screenSpaceCameraController.enableCollisionDetection=false;
-  const terrain=await abortable(C.CesiumTerrainProvider.fromUrl('https://terrain.reearth.land/cesium-mesh/ellipsoid'),signal);
-  signal.throwIfAborted();scene.terrainProvider=terrain;
-  const buildings=scene.primitives.add(await abortable(C.Cesium3DTileset.fromUrl('https://buildings.reearth.land/tileset.json',{maximumScreenSpaceError:10,cacheBytes:48*1024*1024}),signal));
-  const framing=window.OFFSETPlannerFraming,format=framing.settings(plan.shot).format;
-  let visible=false,hasDetail=false;
-  const sample=document.createElement('canvas');sample.width=32;sample.height=18;
-  const preview=sample.getContext('2d',{willReadFrequently:true});
-  buildings.tileVisible.addEventListener(()=>{visible=true});
-  for(let i=0;i<frames;i++){
-   signal.throwIfAborted();
-   note.textContent='Preparing route frame '+(i+1)+' of 6…';
-   const p=api.scenePose(plan,i/(frames-1));
-   scene.camera.frustum=new C.PerspectiveFrustum({near:.2,far:200000,aspectRatio:width/height,
-    fov:framing.projectionFov(C.Math.toRadians(p.horizontalFov),{width,height},format)});
-   scene.camera.setView({destination:C.Cartesian3.fromDegrees(p.here[1],p.here[0],p.height),
-    orientation:{heading:C.Math.toRadians(p.heading),pitch:C.Math.toRadians(p.tilt),roll:0}});
-   const start=performance.now();let settled=0;
-   do{
-    await new Promise(resolve=>setTimeout(resolve,55));signal.throwIfAborted();
-    scene.initializeFrame();scene.render();
-    settled=buildings.tilesLoaded&&scene.globe.tilesLoaded?settled+1:0;
-   }while((settled<3||!visible)&&performance.now()-start<(i?3500:10000));
-   preview.drawImage(canvas,0,0,32,18);
-   const pixels=preview.getImageData(0,0,32,18).data;
-   for(let j=4;j<pixels.length;j+=4){
-    if(Math.abs(pixels[j]-pixels[0])+Math.abs(pixels[j+1]-pixels[1])+Math.abs(pixels[j+2]-pixels[2])>12){hasDetail=true;break}
-   }
-   add(canvas,width,height);
+  const query=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrnamespace:6,gsrlimit:16,
+   gsrsearch:['drone','aerial','flyfoto','luftfoto'].map(word=>name+' '+word).join(' OR '),
+   prop:'imageinfo',iiprop:'url|extmetadata',iiurlwidth:960,iiextmetadatafilter:'Artist|LicenseShortName|LicenseUrl|DateTimeOriginal'});
+  const res=await fetch('https://commons.wikimedia.org/w/api.php?'+query,{signal:request.signal,credentials:'omit'});
+  const data=await res.json();
+  if(!res.ok||data.error)throw Error();
+  photos=Object.values(data.query?.pages||{}).map(photoRecord).filter(Boolean).sort((a,b)=>b.year.localeCompare(a.year));
+  for(const p of photos){
+   const row=document.createElement('div'),label=document.createElement('label'),img=new Image(),link=document.createElement('a');
+   p.check=document.createElement('input');p.check.type='checkbox';p.image=img;
+   img.crossOrigin='anonymous';img.loading='lazy';img.alt=p.title;
+   img.style.cssText='width:100%;height:82px;object-fit:cover;border-radius:6px';
+   img.onerror=()=>{p.check.disabled=true;p.check.checked=false;img.alt='Image unavailable'};
+   img.src=p.src;
+   label.style.cssText='display:block;font-size:12px;overflow-wrap:anywhere;cursor:pointer';
+   label.append(img,p.check,' '+p.year+' '+p.title);
+   link.href=p.link;link.target='_blank';link.rel='noopener';link.textContent=p.license+' · Source';link.title=p.author;
+   link.style.cssText='font-size:11px;color:#a8d8ff';
+   p.check.onchange=()=>{
+    reset();if(selected().length>6)p.check.checked=false;
+    note.textContent=selected().length+' / 6 selected';
+   };
+   row.append(label,link);results.append(row);
   }
-  if(!visible||!hasDetail)throw Error('No Re:Earth buildings visible. Try your own photos or video.');
- }catch(error){
-  if(signal.aborted||error.message?.includes('No Re:Earth'))throw error;
-  throw Error('Could not load the separate Re:Earth scene. Retry or use your own photos or video.');
- }finally{scene.destroy()}
-}
+  note.textContent=photos.length?'Select 1–6 relevant photos. Check the location and date.':'No eligible photos. Try a nearby city or your own images.';
+ }catch{note.textContent='Search unavailable. Retry or choose your own images.'}
+ finally{clearTimeout(timer);search.disabled=false}
+};
+place.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search.click()}};
 async function sheet(plan,signal){
  const own=source.selectedIndex===1,files=[...media.files],key=code(plan.shot.id);
- const count=own&&!files[0]?.type.startsWith('video/')?files.length:frames;
- const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height*Math.ceil(Math.min(count,6)/2)+414;
+ const picks=selected();
+ if(!own&&!picks.length)throw Error('Search and select aerial photos first.');
+ const count=own?(files[0]?.type.startsWith('video/')?frames:files.length):picks.length;
+ const creditHeight=own?0:68*picks.length;
+ const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height*Math.ceil(Math.min(count,6)/2)+414+creditHeight;
  const ctx=canvas.getContext('2d');ctx.fillStyle='#101e1b';ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.font='bold 32px sans-serif';ctx.fillStyle='#dcf5df';
- ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(own?'Location reference':'Route study · Re:Earth'),22,45);
+ ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(own?'Location reference':'Aerial reference · Wikimedia Commons'),22,45);
  let index=0;
  function add(el,w,h){
-  const x=index%2*width,y=70+Math.floor(index/2)*height,s=Math.min((width-8)/w,(height-8)/h);
+  const x=index===count-1&&count%2?width/2:index%2*width,y=70+Math.floor(index/2)*height,s=Math.min((width-8)/w,(height-8)/h);
   ctx.drawImage(el,x+(width-w*s)/2,y+(height-h*s)/2,w*s,h*s);
   ctx.fillStyle='#101e1b';ctx.fillRect(x+12,y+12,52,36);ctx.fillStyle='white';ctx.font='22px monospace';
   ctx.fillText(String(++index).padStart(2,'0'),x+24,y+38);
  }
- if(own)await ownFrames(files,add,signal);else await routeFrames(plan,add,signal);
+ if(own)await ownFrames(files,add,signal);else for(const p of picks){
+  signal.throwIfAborted();
+  p.image.loading='eager';
+  await p.image.decode();
+  add(p.image,p.image.naturalWidth,p.image.naturalHeight);
+ }
  signal.throwIfAborted();
- const y=canvas.height-312;
+ const y=canvas.height-312-creditHeight;
  ctx.fillStyle='#dceae8';ctx.font='22px monospace';
  instructions(key).forEach((line,i)=>ctx.fillText(line,22,y+32*i,1490));
  if(!own){
-  ctx.font='18px sans-serif';
-  ctx.fillText('Buildings © Re:Earth Buildings · © OpenStreetMap contributors · Overture Maps Foundation (ODbL) · Cesium',22,y+245);
-  ctx.fillText('Terrain © Re:Earth · Mapterhorn (CC BY 4.0) · EGM2008 (NGA) · Protomaps · terrain.reearth.land · buildings.reearth.land',22,y+271);
+  ctx.font='20px sans-serif';
+  picks.forEach((p,i)=>{
+   ctx.fillText((i+1)+' · '+p.title+' · '+p.author,22,y+241+i*68,1490);
+   ctx.fillText(p.link+' · '+p.license+' · '+p.terms+' · scaled, numbered',22,y+267+i*68,1490);
+  });
  }
  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Image export unavailable.')),'image/jpeg',.94));
 }
 $('scene-export').onclick=async()=>{
  if(task){task.abort();return}
+ if(search.disabled)return;
  reset();task=new AbortController();
- const controls=[source,media,$('film-full'),$('film-test')];
+ const controls=[source,media,place,search,$('film-full'),$('film-test')];
  controls.forEach(el=>el.disabled=true);
  $('scene-export').textContent='Stop export';note.textContent='Preparing sheet…';
  const timer=setTimeout(()=>task?.abort(),55000);
