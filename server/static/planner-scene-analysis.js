@@ -111,6 +111,28 @@ async function nearby(views,signal){
  if(!picks.length)throw Error('No usable photos nearby. Choose your own photos or video.');
  return picks;
 }
+// Read the rendered default framebuffer while postRender is running. Safari
+// can reject drawImage(WebGLCanvas) even when WebGL pixels are readable.
+function googleSnapshot(src){
+ const gl=src.getContext('webgl2')||src.getContext('webgl');
+ if(!gl||gl.isContextLost())throw Error('3D graphics context unavailable. Reload the preview.');
+ const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+ if(!w||!h)throw Error('3D preview has no image yet.');
+ const pixels=new Uint8Array(w*h*4);
+ const target=gl.READ_FRAMEBUFFER===undefined?gl.FRAMEBUFFER:gl.READ_FRAMEBUFFER;
+ const binding=gl.READ_FRAMEBUFFER_BINDING===undefined?gl.FRAMEBUFFER_BINDING:gl.READ_FRAMEBUFFER_BINDING;
+ const previous=gl.getParameter(binding);
+ try{
+  gl.bindFramebuffer(target,null);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+ }finally{gl.bindFramebuffer(target,previous)}
+ const copy=document.createElement('canvas');copy.width=w;copy.height=h;
+ const ctx=copy.getContext('2d'),image=ctx.createImageData(w,h),stride=w*4;
+ // WebGL starts at the lower left; ImageData starts at the upper left.
+ for(let row=0;row<h;row++)image.data.set(pixels.subarray((h-row-1)*stride,(h-row)*stride),row*stride);
+ ctx.putImageData(image,0,0);
+ return copy;
+}
 function waitForView(capture,signal,draw){
  const scene=capture.current.scene;
  return new Promise((resolve,reject)=>{
@@ -215,7 +237,7 @@ async function shareSheet(nav,file,fallback){
  }
  fallback();
 }
-window.OFFSETSceneAnalysis={shareSheet,googleFrames,active,parse,code,targets,centres,rank};
+window.OFFSETSceneAnalysis={googleSnapshot,shareSheet,googleFrames,active,parse,code,targets,centres,rank};
 if(!$('film-options'))return;
 const ui=document.createElement('details');
 ui.style.cssText='margin:12px 0;padding:10px;border:1px solid #436052;border-radius:9px';
@@ -438,9 +460,12 @@ async function sheet(plan,signal){
   const credits=[];
   await googleFrames(plan,signal,()=>api.beginGoogleTest(),api.scenePose,(viewer,v,i)=>{
    const src=viewer.scene.canvas,x=(i%2)*width,y=70+Math.floor(i/2)*stride;
-   add(src,src.width,src.height);
-   try{ctx.getImageData(0,0,1,1)}catch{
-    throw Error('The browser blocked the 3D frame at view '+(i+1)+'.');
+   try{
+    const image=googleSnapshot(src);
+    add(image,image.width,image.height);
+    ctx.getImageData(0,0,1,1);
+   }catch(error){
+    throw Error('3D frame '+(i+1)+' could not be read ('+error.name+'): '+error.message);
    }
    credits.push({...captureCredits(viewer),x,y:y+height});
    ctx.fillStyle='#101e1bdd';ctx.fillRect(x+68,y+12,405,36);
