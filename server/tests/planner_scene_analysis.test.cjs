@@ -38,3 +38,24 @@ test('automatic reference search samples the whole flight and rounds the search 
  assert.equal(centres(poses.map(()=>poses[0])).length,1);
  assert.ok(rank(poses[0],{...poses[0],title:'Aerial'})<rank(poses[0],{...poses[0],title:'Street'}));
 });
+function captureHarness(){
+ const scope={window:{},document:{getElementById:()=>null},setTimeout,clearTimeout};
+ vm.runInNewContext(source,scope);
+ let listener,ends=0,position;
+ const scene={
+  postRender:{addEventListener(fn){listener=fn;return ()=>{listener=null}}},
+  requestRender(){queueMicrotask(()=>listener?.())}
+ };
+ const capture={current:{scene},move(v){position=v},ready:()=>true,end(){ends++}};
+ const controller=new AbortController(),shots=[];
+ return {controller,shots,run:()=>scope.window.OFFSETSceneAnalysis.googleFrames({},controller.signal,
+  ()=>capture,(_,t)=>t,()=>shots.push(position),()=>{}),released:()=>!listener&&ends===1};
+}
+test('Google test captures six flight poses including both endpoints and restores the camera',async()=>{
+ const h=captureHarness();await h.run();
+ assert.deepEqual(h.shots,[0,.2,.4,.6,.8,1]);assert.ok(h.released());
+});
+test('Google test removes frame callbacks and restores camera on cancel',async()=>{
+ const h=captureHarness(),pending=h.run();h.controller.abort();
+ await assert.rejects(pending,/stopped/);assert.ok(h.released());assert.equal(h.shots.length,0);
+});

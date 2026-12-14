@@ -2049,6 +2049,36 @@ window.OFFSETPlannerPresentation={
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
  },
+ // Test-only access to the existing rendered view. No separate tileset or API key.
+ beginGoogleTest(){
+  const current=this.viewer(),tiles=buildingTileset;
+  if(!current||!tiles||current.scene.globe.show||$('sim-3d-source').value!=='google')
+   throw Error('Load Photorealistic · Google in 3D settings first.');
+  const {camera,scene,entities}=current,ctl=scene.screenSpaceCameraController;
+  const position=camera.positionWC.clone(),direction=camera.directionWC.clone(),up=camera.upWC.clone();
+  const frustum=camera.frustum.clone(),wasOverview=overview,priorFov=lastCameraHorizontalFov;
+  const inputs=ctl.enableInputs,collision=ctl.enableCollisionDetection,show=entities.show;
+  let visible=0;
+  overview=false;entities.show=false;ctl.enableInputs=false;
+  return {
+   current,
+   move(p){
+    visible=visibleBuildingTiles;
+    cameraAt(p.here,p.height,p.heading,p.tilt,p.horizontalFov);
+   },
+   ready(){
+    if(current!==viewer||tiles!==buildingTileset||scene.globe.show)throw Error('3D source changed.');
+    return visibleBuildingTiles>visible&&tiles.tilesLoaded;
+   },
+   end(){
+    if(current!==viewer||current.isDestroyed())return;
+    overview=wasOverview;lastCameraHorizontalFov=priorFov;
+    entities.show=show;ctl.enableInputs=inputs;ctl.enableCollisionDetection=collision;
+    camera.frustum=frustum;camera.setView({destination:position,orientation:{direction,up}});
+    scene.requestRender();
+   }
+  };
+ },
  beginFilm(plan,weather,lights,rebuild){
   const current=viewer,previous=playElapsed,wasOn=$('cine-on').checked;
   clearTimeout(stillQualityTimer);

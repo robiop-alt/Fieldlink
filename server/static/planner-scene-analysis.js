@@ -111,7 +111,64 @@ async function nearby(views,signal){
  if(!picks.length)throw Error('No usable photos nearby. Choose your own photos or video.');
  return picks;
 }
-window.OFFSETSceneAnalysis={active,parse,code,targets,centres,rank};
+function waitForView(capture,signal,draw){
+ const scene=capture.current.scene;
+ return new Promise((resolve,reject)=>{
+  let settled=0;
+  const abort=()=>finish(Error('Capture stopped.'));
+  const timer=setTimeout(()=>finish(Error('Google 3D is still loading. Let the preview load and retry.')),15000);
+  function finish(error){
+   clearTimeout(timer);remove();signal.removeEventListener('abort',abort);
+   if(error)reject(error);else resolve();
+  }
+  const remove=scene.postRender.addEventListener(()=>{
+   try{
+    settled=capture.ready()?settled+1:0;
+    if(settled<3){scene.requestRender();return}
+    // Copy before the browser clears the WebGL drawing buffer.
+    draw();finish();
+   }catch(error){finish(error)}
+  });
+  signal.addEventListener('abort',abort,{once:true});
+  if(signal.aborted)abort();else scene.requestRender();
+ });
+}
+async function googleFrames(plan,signal,begin,pose,draw,progress){
+ signal.throwIfAborted();
+ const capture=begin();
+ try{
+  for(let i=0;i<frames;i++){
+   signal.throwIfAborted();
+   const view=pose(plan,i/(frames-1));
+   progress(i+1);capture.move(view);
+   await waitForView(capture,signal,()=>draw(capture.current,view,i));
+  }
+ }finally{capture.end()}
+}
+function stampCredits(ctx,viewer,x,y){
+ const root=viewer.bottomContainer;
+ const text=(root?.innerText||root?.textContent||'').replace(/\s+/g,' ').trim();
+ const logos=Array.from(root?.querySelectorAll('img')||[]).filter(img=>img.complete&&img.naturalWidth);
+ if(!logos.length)throw Error('Map attribution has not loaded. Retry once the logos are visible.');
+ ctx.fillStyle='#101e1b';ctx.fillRect(x,y,width,86);
+ let left=x+10;
+ for(const img of logos){
+  const scale=Math.min(24/img.naturalHeight,145/img.naturalWidth);
+  ctx.drawImage(img,left,y+4,img.naturalWidth*scale,img.naturalHeight*scale);
+  left+=img.naturalWidth*scale+12;
+ }
+ ctx.fillStyle='#fff';ctx.font='15px sans-serif';
+ ctx.fillText('Google Maps · Cesium ion',left,y+23,Math.max(1,width+x-left-10));
+ let line='',row=0;
+ for(const word of text.split(' ')){
+  if(row<2&&ctx.measureText(line+' '+word).width>width-24){
+   ctx.fillText(line,x+10,y+45+row*17);row++;line='';
+  }
+  line+=(line?' ':'')+word;
+ }
+ ctx.fillText(line,x+10,y+45+row*17,width-24);
+}
+window.OFFSETSceneAnalysis={googleFrames,active,parse,code,targets,centres,rank};
 if(!$('film-options'))return;
 const ui=document.createElement('details');
 ui.style.cssText='margin:12px 0;padding:10px;border:1px solid #436052;border-radius:9px';
@@ -138,6 +195,12 @@ ui.innerHTML=`<summary style="cursor:pointer;font-weight:600">AI Scene Analysis 
 $('film-options').append(ui);
 const dialog=ui.closest('dialog'),source=$('scene-source'),media=$('scene-media'),note=$('scene-status');
 const output=$('scene-download'),save=output.querySelector('a');
+const googleTest=new URLSearchParams(location.search).get('googleTest')==='1';
+if(googleTest){
+ source.add(new Option('Google 3D · Test','google-test',true,true));
+ ui.open=true;
+}
+const googleSelected=()=>googleTest&&source.value==='google-test';
 let id,url,file,task;
 function reset(){
  if(url)URL.revokeObjectURL(url);
@@ -181,6 +244,11 @@ $('scene-clear').onclick=()=>store(null);
 source.onchange=()=>{
  reset();media.hidden=source.selectedIndex!==1;$('air-panel').hidden=source.selectedIndex!==0;
  const auto=source.selectedIndex===2;
+ if(googleSelected()){
+  $('scene-export').textContent='Capture 6 views';
+  $('scene-source-info').textContent='Authorized test only · Six screenshots from the loaded Google 3D shot. Review before sharing. No Wikimedia search or automatic upload.';
+  return;
+ }
  $('scene-export').textContent=auto?'Analyze shot':'Export for ChatGPT';
  if(auto){
   $('scene-source-info').textContent='Uses six camera positions. Sends up to three rounded search coordinates to Wikimedia Commons for nearby photos. Views may differ from the shot. Review before sharing with ChatGPT.';
@@ -286,22 +354,33 @@ place.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search.click()}};
 async function sheet(plan,signal){
  const own=source.selectedIndex===1,files=[...media.files],key=code(plan.shot.id);
  const auto=source.selectedIndex===2;
- const picks=auto?await nearby(targets(plan,api.scenePose),signal):selected();
- if(!own&&!picks.length)throw Error('Search and select aerial photos first.');
- const count=own?(files[0]?.type.startsWith('video/')?frames:files.length):picks.length;
- const creditHeight=own?0:68*picks.length;
- const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height*Math.ceil(Math.min(count,6)/2)+414+creditHeight;
+ const google=googleSelected();
+ const picks=google?[]:auto?await nearby(targets(plan,api.scenePose),signal):selected();
+ if(!google&&!own&&!picks.length)throw Error('Search and select aerial photos first.');
+ const count=google?frames:own?(files[0]?.type.startsWith('video/')?frames:files.length):picks.length;
+ const creditHeight=own||google?0:68*picks.length;
+ const stride=height+(google?88:0);
+ const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=stride*Math.ceil(Math.min(count,6)/2)+414+creditHeight;
  const ctx=canvas.getContext('2d');ctx.fillStyle='#101e1b';ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.font='bold 32px sans-serif';ctx.fillStyle='#dcf5df';
- ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(own?'Location reference':auto?'Nearby references · Wikimedia Commons':'Aerial reference · Wikimedia Commons'),22,45);
+ ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(google?'Google 3D · Test':own?'Location reference':auto?'Nearby references · Wikimedia Commons':'Aerial reference · Wikimedia Commons'),22,45);
  let index=0;
  function add(el,w,h){
-  const x=index===count-1&&count%2?width/2:index%2*width,y=70+Math.floor(index/2)*height,s=Math.min((width-8)/w,(height-8)/h);
+  const x=index===count-1&&count%2?width/2:index%2*width,y=70+Math.floor(index/2)*stride,s=Math.min((width-8)/w,(height-8)/h);
   ctx.drawImage(el,x+(width-w*s)/2,y+(height-h*s)/2,w*s,h*s);
   ctx.fillStyle='#101e1b';ctx.fillRect(x+12,y+12,52,36);ctx.fillStyle='white';ctx.font='22px monospace';
   ctx.fillText(String(++index).padStart(2,'0'),x+24,y+38);
  }
- if(own)await ownFrames(files,add,signal);else for(const p of picks){
+ if(google){
+  await googleFrames(plan,signal,()=>api.beginGoogleTest(),api.scenePose,(viewer,v,i)=>{
+   const src=viewer.scene.canvas,x=(i%2)*width,y=70+Math.floor(i/2)*stride;
+   add(src,src.width,src.height);
+   stampCredits(ctx,viewer,x,y+height);
+   ctx.fillStyle='#101e1bdd';ctx.fillRect(x+68,y+12,405,36);
+   ctx.fillStyle='white';ctx.font='18px monospace';
+   ctx.fillText(Math.round(v.agl)+'m AGL · '+Math.round(v.heading)+'° · tilt '+Math.round(v.tilt)+'° · FOV '+Math.round(v.horizontalFov)+'°',x+76,y+37,390);
+  },n=>{note.textContent='Capturing Google 3D view '+n+' / 6…'});
+ }else if(own)await ownFrames(files,add,signal);else for(const p of picks){
   signal.throwIfAborted();
   p.image.loading='eager';
   await p.image.decode();
@@ -317,7 +396,7 @@ async function sheet(plan,signal){
  const y=canvas.height-312-creditHeight;
  ctx.fillStyle='#dceae8';ctx.font='22px monospace';
  instructions(key).forEach((line,i)=>ctx.fillText(line,22,y+32*i,1490));
- if(!own){
+ if(!own&&!google){
   ctx.font='20px sans-serif';
   picks.forEach((p,i)=>{
    ctx.fillText((i+1)+' · '+p.title+' · '+p.author,22,y+241+i*68,1490);
@@ -334,7 +413,7 @@ $('scene-export').onclick=async()=>{
  const controls=[source,media,place,search,$('film-full'),$('film-test')];
  controls.forEach(el=>el.disabled=true);
  $('scene-export').textContent='Stop export';note.textContent='Preparing sheet…';
- const timer=setTimeout(()=>task?.abort(),55000);
+ const timer=setTimeout(()=>task?.abort(),googleSelected()?100000:55000);
  try{
   const blob=await sheet(api.plan(),task.signal);
   task.signal.throwIfAborted();
@@ -345,7 +424,7 @@ $('scene-export').onclick=async()=>{
   output.querySelector('img').src=url;output.hidden=false;note.textContent='Sheet ready. Save or share it with ChatGPT.';
  }catch(error){note.textContent=task.signal.aborted?'Sheet export stopped.':error.message}
  finally{
-  clearTimeout(timer);task=null;controls.forEach(el=>el.disabled=false);$('scene-export').textContent=source.selectedIndex===2?'Analyze shot':'Export for ChatGPT';
+  clearTimeout(timer);task=null;controls.forEach(el=>el.disabled=false);$('scene-export').textContent=googleSelected()?'Capture 6 views':source.selectedIndex===2?'Analyze shot':'Export for ChatGPT';
  }
 };
 })();
