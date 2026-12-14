@@ -145,17 +145,56 @@ async function googleFrames(plan,signal,begin,pose,draw,progress){
   }
  }finally{capture.end()}
 }
-function stampCredits(ctx,viewer,x,y){
+// DOM credit images may be display-only cross-origin loads. Never draw
+// those elements into the sheet, since one unsafe pixel blocks JPEG export.
+function captureCredits(viewer){
  const root=viewer.bottomContainer;
  const text=(root?.innerText||root?.textContent||'').replace(/\s+/g,' ').trim();
- const logos=Array.from(root?.querySelectorAll('img')||[]).filter(img=>img.complete&&img.naturalWidth);
- if(!logos.length)throw Error('Map attribution has not loaded. Retry once the logos are visible.');
+ const urls=Array.from(root?.querySelectorAll('img')||[],img=>img.currentSrc||img.src).filter(Boolean);
+ if(!urls.length)throw Error('Map attribution has not loaded. Retry once the logos are visible.');
+ return {text,urls};
+}
+async function safeLogo(src,signal){
+ let local;
+ try{
+  // Fetch a readable response even when the on-screen logo is cached
+  // without CORS. Keep credentials out of third-party requests.
+  const response=await fetch(src,{mode:'cors',credentials:'omit',signal});
+  if(!response.ok||response.type==='opaque')throw Error();
+  const blob=await response.blob();
+  signal.throwIfAborted();
+  local=URL.createObjectURL(blob);
+  const img=new Image();
+  img.src=local;
+  await img.decode();
+  const copy=document.createElement('canvas');
+  copy.width=img.naturalWidth;copy.height=img.naturalHeight;
+  const ctx=copy.getContext('2d');
+  ctx.drawImage(img,0,0);
+  ctx.getImageData(0,0,1,1);
+  return copy;
+ }catch{
+  signal.throwIfAborted();
+  throw Error('The browser could not export a map credit logo. Reload Drone Studio and retry.');
+ }finally{if(local)URL.revokeObjectURL(local)}
+}
+async function drawCredits(ctx,rows,signal){
+ const logos=new Map();
+ for(const {text,urls,x,y} of rows){
+  for(const url of urls){
+   signal.throwIfAborted();
+   if(!logos.has(url))logos.set(url,await safeLogo(url,signal));
+  }
+  stampCredits(ctx,text,urls.map(url=>logos.get(url)),x,y);
+ }
+}
+function stampCredits(ctx,text,logos,x,y){
  ctx.fillStyle='#101e1b';ctx.fillRect(x,y,width,86);
  let left=x+10;
  for(const img of logos){
-  const scale=Math.min(24/img.naturalHeight,145/img.naturalWidth);
-  ctx.drawImage(img,left,y+4,img.naturalWidth*scale,img.naturalHeight*scale);
-  left+=img.naturalWidth*scale+12;
+  const scale=Math.min(24/img.height,145/img.width);
+  ctx.drawImage(img,left,y+4,img.width*scale,img.height*scale);
+  left+=img.width*scale+12;
  }
  ctx.fillStyle='#fff';ctx.font='15px sans-serif';
  ctx.fillText('Google Maps · Cesium ion',left,y+23,Math.max(1,width+x-left-10));
@@ -396,14 +435,20 @@ async function sheet(plan,signal){
   ctx.fillText(String(++index).padStart(2,'0'),x+24,y+38);
  }
  if(google){
+  const credits=[];
   await googleFrames(plan,signal,()=>api.beginGoogleTest(),api.scenePose,(viewer,v,i)=>{
    const src=viewer.scene.canvas,x=(i%2)*width,y=70+Math.floor(i/2)*stride;
    add(src,src.width,src.height);
-   stampCredits(ctx,viewer,x,y+height);
+   try{ctx.getImageData(0,0,1,1)}catch{
+    throw Error('The browser blocked the 3D frame at view '+(i+1)+'.');
+   }
+   credits.push({...captureCredits(viewer),x,y:y+height});
    ctx.fillStyle='#101e1bdd';ctx.fillRect(x+68,y+12,405,36);
    ctx.fillStyle='white';ctx.font='18px monospace';
    ctx.fillText(Math.round(v.agl)+'m AGL · '+Math.round(v.heading)+'° · tilt '+Math.round(v.tilt)+'° · FOV '+Math.round(v.horizontalFov)+'°',x+76,y+37,390);
   },n=>{note.textContent='Capturing Google 3D view '+n+' / 6…'});
+  showStatus('Preparing credits and JPEG…');
+  await drawCredits(ctx,credits,signal);
  }else if(own)await ownFrames(files,add,signal);else for(const p of picks){
   signal.throwIfAborted();
   p.image.loading='eager';
@@ -427,7 +472,12 @@ async function sheet(plan,signal){
    ctx.fillText(p.link+' · '+p.license+' · '+p.terms+' · scaled, numbered',22,y+267+i*68,1490);
   });
  }
- return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Image export unavailable.')),'image/jpeg',.94));
+ try{
+  return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Image export unavailable.')),'image/jpeg',.94));
+ }catch(error){
+  if(error.name==='SecurityError')throw Error('The browser blocked JPEG export. Reload the test page and retry.');
+  throw error;
+ }
 }
 $('scene-export').onclick=async()=>{
  if(task){task.abort();return}
