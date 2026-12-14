@@ -55,7 +55,63 @@ function instructions(key){
   'warmth −1 to 1, contrast 0.8–1.2. Plain building masses are proxies. Suggest plausible finishes.'
  ];
 }
-window.OFFSETSceneAnalysis={active,parse,code};
+// Sample the planned view, not the live canvas. Only rounded search centres
+// leave the browser. Keep camera metadata with the locally generated sheet.
+function targets(plan,pose){
+ return Array.from({length:frames},(_,i)=>{
+  const p=pose(plan,i/(frames-1)),[lat,lon]=p.here;
+  const angle=p.heading*Math.PI/180;
+  const reach=Math.max(20,Math.min(250,(p.agl||30)/Math.tan(Math.max(5,-p.tilt)*Math.PI/180)));
+  return {...p,lat:lat+Math.cos(angle)*reach/111320,
+   lon:lon+Math.sin(angle)*reach/(111320*Math.max(.01,Math.cos(lat*Math.PI/180)))};
+ });
+}
+function centres(views){
+ return [...new Set([0,2,5].map(i=>views[i].lat.toFixed(3)+'|'+views[i].lon.toFixed(3)))];
+}
+function rank(view,photo){
+ const dx=(photo.lon-view.lon)*111320*Math.cos(view.lat*Math.PI/180);
+ const dy=(photo.lat-view.lat)*111320;
+ const age=photo.year?Math.max(0,new Date().getFullYear()-Number(photo.year)):18;
+ return Math.hypot(dx,dy)+age*7-(/drone|aerial|flyfoto|luftfoto|panorama/i.test(photo.title)?160:0);
+}
+async function nearby(views,signal){
+ const pool=new Map();
+ let successes=0;
+ for(const centre of centres(views)){
+  signal.throwIfAborted();
+  const query=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'geosearch',
+   ggsnamespace:6,ggslimit:45,ggsradius:500,ggscoord:centre,prop:'imageinfo|coordinates',colimit:50,
+   iiprop:'url|extmetadata',iiurlwidth:960,iiextmetadatafilter:'Artist|LicenseShortName|DateTimeOriginal'});
+  try{
+   const response=await fetch('https://commons.wikimedia.org/w/api.php?'+query,{signal,credentials:'omit'});
+   const data=await response.json();
+   if(!response.ok||data.error)continue;
+   successes++;
+   for(const page of Object.values(data.query?.pages||{})){
+    const item=photoRecord(page),pos=page.coordinates?.[0];
+    if(!item||!pos||!Number.isFinite(pos.lat)||!Number.isFinite(pos.lon))continue;
+    if(/interior|inside|portrait|ticket|escalator|rulletrapp|flytog|NSB |^SJ,|norske tog|sovekupe|train,|^\d\d[.]\d\d[.]\d\d |apple maps|christmas|indoor|plaque|statue|skilt|platform|perrong|lokomotiv|interiør|signage/i.test(item.title))continue;
+    pool.set(page.pageid,{...item,lat:pos.lat,lon:pos.lon});
+   }
+  }catch{signal.throwIfAborted()}
+ }
+ if(!successes)throw Error('Wikimedia search unavailable. Retry or choose your own media.');
+ const picks=[],seen=new Set();
+ for(const view of views){
+  const options=[...pool.values()].filter(p=>!seen.has(p.src)).sort((a,b)=>rank(view,a)-rank(view,b));
+  for(const p of options.slice(0,3)){
+   signal.throwIfAborted();seen.add(p.src);
+   const img=new Image();img.crossOrigin='anonymous';img.referrerPolicy='no-referrer';
+   img.src=p.src;
+   try{await img.decode()}catch{continue}
+   picks.push({...p,image:img,view});break;
+  }
+ }
+ if(!picks.length)throw Error('No usable photos nearby. Choose your own photos or video.');
+ return picks;
+}
+window.OFFSETSceneAnalysis={active,parse,code,targets,centres,rank};
 if(!$('film-options'))return;
 const ui=document.createElement('details');
 ui.style.cssText='margin:12px 0;padding:10px;border:1px solid #436052;border-radius:9px';
@@ -63,14 +119,14 @@ ui.innerHTML=`<summary style="cursor:pointer;font-weight:600">AI Scene Analysis 
  <p id="scene-state"></p>
  <div id="scene-existing" hidden><label><input type="checkbox" id="scene-use"> Apply to this shot</label>
  <button type="button" class="secondary" id="scene-clear">Remove analysis</button></div>
- <label>Reference source<select id="scene-source"><option>Aerial photos · Wikimedia Commons</option><option>My photos or video</option></select></label>
+ <label>Reference source<select id="scene-source"><option>Aerial photos · Wikimedia Commons</option><option>My photos or video</option><option selected>Auto · Shot route</option></select></label>
  <div id="air-panel">
  <div style="display:flex;gap:6px"><input id="air-place" aria-label="Place" placeholder="Place, e.g. Oslo" maxlength="60" style="min-width:0"><button type="button" id="air-search">Search</button></div>
  <div id="air-list" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:260px;overflow:auto;margin-top:8px"></div></div>
  <input hidden id="scene-media" type="file" accept="image/*,video/*" multiple style="max-width:100%">
  <p id="scene-source-info"></p>
  <button type="button" class="secondary" id="scene-export">Export for ChatGPT</button>
- <div hidden id="scene-download"><a class="sim-recording-save" download>Save sheet</a>
+ <div hidden id="scene-download"><img alt="Review reference sheet" style="display:block;width:100%;margin:10px 0;border-radius:6px"><a class="sim-recording-save" download>Save sheet</a>
  <button type="button" class="secondary" id="scene-share">Share</button></div>
  <p>Attach the sheet in ChatGPT and ask “Return the analysis file as described on the sheet.” Nothing is uploaded automatically.</p>
  <button type="button" class="secondary" id="scene-import">Import AI Analysis</button>
@@ -85,7 +141,7 @@ const output=$('scene-download'),save=output.querySelector('a');
 let id,url,file,task;
 function reset(){
  if(url)URL.revokeObjectURL(url);
- url=file=null;output.hidden=true;save.removeAttribute('href');
+ url=file=null;output.hidden=true;output.querySelector('img').removeAttribute('src');save.removeAttribute('href');
 }
 function refresh(){
  const item=read(id);
@@ -123,7 +179,13 @@ $('scene-file').onchange=async e=>{
 $('scene-use').onchange=e=>store({...read(id),enabled:e.target.checked});
 $('scene-clear').onclick=()=>store(null);
 source.onchange=()=>{
- reset();media.hidden=!source.selectedIndex;$('air-panel').hidden=!media.hidden;
+ reset();media.hidden=source.selectedIndex!==1;$('air-panel').hidden=source.selectedIndex!==0;
+ const auto=source.selectedIndex===2;
+ $('scene-export').textContent=auto?'Analyze shot':'Export for ChatGPT';
+ if(auto){
+  $('scene-source-info').textContent='Uses six camera positions. Sends up to three rounded search coordinates to Wikimedia Commons for nearby photos. Views may differ from the shot. Review before sharing with ChatGPT.';
+  return;
+ }
  $('scene-source-info').textContent=media.hidden?'Search by place name only. These are location references, not route frames. No coordinates are sent.':'Choose 1–6 photos or one video you can share. No Google map captures.';
 };
 new MutationObserver(()=>{
@@ -223,14 +285,15 @@ search.onclick=async()=>{
 place.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search.click()}};
 async function sheet(plan,signal){
  const own=source.selectedIndex===1,files=[...media.files],key=code(plan.shot.id);
- const picks=selected();
+ const auto=source.selectedIndex===2;
+ const picks=auto?await nearby(targets(plan,api.scenePose),signal):selected();
  if(!own&&!picks.length)throw Error('Search and select aerial photos first.');
  const count=own?(files[0]?.type.startsWith('video/')?frames:files.length):picks.length;
  const creditHeight=own?0:68*picks.length;
  const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height*Math.ceil(Math.min(count,6)/2)+414+creditHeight;
  const ctx=canvas.getContext('2d');ctx.fillStyle='#101e1b';ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.font='bold 32px sans-serif';ctx.fillStyle='#dcf5df';
- ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(own?'Location reference':'Aerial reference · Wikimedia Commons'),22,45);
+ ctx.fillText('OFFSET.    DRONE STUDIO     /     '+key+'     ·     '+(own?'Location reference':auto?'Nearby references · Wikimedia Commons':'Aerial reference · Wikimedia Commons'),22,45);
  let index=0;
  function add(el,w,h){
   const x=index===count-1&&count%2?width/2:index%2*width,y=70+Math.floor(index/2)*height,s=Math.min((width-8)/w,(height-8)/h);
@@ -243,6 +306,12 @@ async function sheet(plan,signal){
   p.image.loading='eager';
   await p.image.decode();
   add(p.image,p.image.naturalWidth,p.image.naturalHeight);
+  if(p.view){
+   const v=p.view,i=index-1,x=i===count-1&&count%2?width/2:i%2*width,y=70+Math.floor(i/2)*height;
+   ctx.fillStyle='#101e1bdd';ctx.fillRect(x+4,y+height-40,width-8,36);
+   ctx.fillStyle='white';ctx.font='19px monospace';
+   ctx.fillText('Planned view '+Math.round(v.heading)+'° · tilt '+Math.round(v.tilt)+'° · FOV '+Math.round(v.horizontalFov)+'° · '+Math.round(v.agl)+' m AGL',x+14,y+height-16,width-30);
+  }
  }
  signal.throwIfAborted();
  const y=canvas.height-312-creditHeight;
@@ -261,6 +330,7 @@ $('scene-export').onclick=async()=>{
  if(task){task.abort();return}
  if(search.disabled)return;
  reset();task=new AbortController();
+ if(api.isPlaying?.())api.stop(false);
  const controls=[source,media,place,search,$('film-full'),$('film-test')];
  controls.forEach(el=>el.disabled=true);
  $('scene-export').textContent='Stop export';note.textContent='Preparing sheet…';
@@ -272,10 +342,10 @@ $('scene-export').onclick=async()=>{
   file=new File([blob],'OFFSET-'+code(id)+'.jpg',{type:'image/jpeg'});
   save.href=url=URL.createObjectURL(file);save.download=file.name;save.target='_blank';save.rel='noopener';
   $('scene-share').hidden=!navigator.canShare?.({files:[file]});
-  output.hidden=false;note.textContent='Sheet ready. Save or share it with ChatGPT.';
+  output.querySelector('img').src=url;output.hidden=false;note.textContent='Sheet ready. Save or share it with ChatGPT.';
  }catch(error){note.textContent=task.signal.aborted?'Sheet export stopped.':error.message}
  finally{
-  clearTimeout(timer);task=null;controls.forEach(el=>el.disabled=false);$('scene-export').textContent='Export for ChatGPT';
+  clearTimeout(timer);task=null;controls.forEach(el=>el.disabled=false);$('scene-export').textContent=source.selectedIndex===2?'Analyze shot':'Export for ChatGPT';
  }
 };
 })();

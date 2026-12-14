@@ -1482,7 +1482,7 @@ function drawFlight(distance,plan=flightData(),poseOnly=false){
   ?bearing(here,s.target):smoothSegment(headings,legs,index,t,smooth);
  const horizontalFov=Math.max(5,Math.min(150,smoothSegment(fovs,legs,index,t,smooth)));
  const tilt=smoothSegment(tilts,legs,index,t,smooth);
- if(poseOnly)return {here,height:ground+h,heading,tilt,horizontalFov};
+ if(poseOnly)return {here,agl:h,height:ground+h,heading,tilt,horizontalFov};
  if(!overview)cameraAt(here,ground+h,heading,tilt,horizontalFov);
  updateFlightMarker([here[0],here[1],ground+h],h,ground,heading,horizontalFov);
  setHud({waypoint:'WP '+(index+1)+' → '+(index+2),lens:lensLabel(s),fps:fpsLabel(s),

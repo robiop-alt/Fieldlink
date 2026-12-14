@@ -27,3 +27,14 @@ test('stored analyses stay with one shot and honor the enabled flag',()=>{
  shot='three';assert.equal(active(),null);
  shot='one';assert.equal(active().bayM,2.5);
 });
+test('automatic reference search samples the whole flight and rounds the search centres',()=>{
+ const {targets,centres,rank}=window.OFFSETSceneAnalysis;
+ const poses=targets({},(_,t)=>({here:[59.91+t*.01,10.755],heading:0,agl:30,tilt:-45}));
+ assert.equal(poses.length,6);
+ assert.equal(poses[0].here[0],59.91);
+ assert.ok(Math.abs(poses[5].here[0]-59.92)<1e-8);
+ assert.equal(centres(poses).length,3);
+ assert.equal(centres(poses)[0],'59.910|10.755');
+ assert.equal(centres(poses.map(()=>poses[0])).length,1);
+ assert.ok(rank(poses[0],{...poses[0],title:'Aerial'})<rank(poses[0],{...poses[0],title:'Street'}));
+});
