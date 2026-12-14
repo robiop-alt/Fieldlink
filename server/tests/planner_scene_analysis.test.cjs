@@ -59,3 +59,16 @@ test('Google test removes frame callbacks and restores camera on cancel',async()
  const h=captureHarness(),pending=h.run();h.controller.abort();
  await assert.rejects(pending,/stopped/);assert.ok(h.released());assert.equal(h.shots.length,0);
 });
+test('sheet sharing works without canShare and offers a fallback on unsupported devices',async()=>{
+ const {shareSheet}=window.OFFSETSceneAnalysis;
+ const file={name:'test.jpg'};
+ let shared,failures=0;
+ const fallback=()=>failures++;
+ await shareSheet({share:async data=>{shared=data.files[0]}},file,fallback);
+ assert.equal(shared,file);
+ await shareSheet({share:async()=>{throw {name:'AbortError'}}},file,fallback);
+ assert.equal(failures,0);
+ await shareSheet({},file,fallback);
+ await shareSheet({share:async()=>{throw {name:'NotAllowedError'}}},file,fallback);
+ assert.equal(failures,2);
+});

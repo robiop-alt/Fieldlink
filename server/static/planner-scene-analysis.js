@@ -168,7 +168,15 @@ function stampCredits(ctx,viewer,x,y){
  }
  ctx.fillText(line,x+10,y+45+row*17,width-24);
 }
-window.OFFSETSceneAnalysis={googleFrames,active,parse,code,targets,centres,rank};
+async function shareSheet(nav,file,fallback){
+ // Try the share operation directly during the tap, even without canShare.
+ if(typeof nav.share==='function'){
+  try{await nav.share({files:[file]});return}
+  catch(error){if(error.name==='AbortError')return}
+ }
+ fallback();
+}
+window.OFFSETSceneAnalysis={shareSheet,googleFrames,active,parse,code,targets,centres,rank};
 if(!$('film-options'))return;
 const ui=document.createElement('details');
 ui.style.cssText='margin:12px 0;padding:10px;border:1px solid #436052;border-radius:9px';
@@ -183,15 +191,23 @@ ui.innerHTML=`<summary style="cursor:pointer;font-weight:600">AI Scene Analysis 
  <input hidden id="scene-media" type="file" accept="image/*,video/*" multiple style="max-width:100%">
  <p id="scene-source-info"></p>
  <button type="button" class="secondary" id="scene-export">Export for ChatGPT</button>
- <div hidden id="scene-download"><img alt="Review reference sheet" style="display:block;width:100%;margin:10px 0;border-radius:6px"><a class="sim-recording-save" download>Save sheet</a>
- <button type="button" class="secondary" id="scene-share">Share</button></div>
+ <p id="scene-status" role="status" style="scroll-margin:12px"></p>
+ <div hidden id="scene-download">
+  <div class="sim-recording-actions" style="margin:6px 0">
+   <a class="sim-recording-save" download>Download JPG</a>
+   <button type="button" class="secondary" id="scene-share">Share</button>
+   <a class="sim-recording-save" id="scene-open" target="_blank" rel="noopener">Open image</a>
+  </div>
+  <p id="scene-save-tip">On iPad, touch and hold the image to save it to Photos.</p>
+  <img alt="Review reference sheet" style="display:block;width:100%;margin:10px 0;border-radius:6px;-webkit-touch-callout:default;touch-action:auto;user-select:auto;-webkit-user-select:auto">
+ </div>
  <p>Attach the sheet in ChatGPT and ask “Return the analysis file as described on the sheet.” Nothing is uploaded automatically.</p>
  <button type="button" class="secondary" id="scene-import">Import AI Analysis</button>
  <input hidden type="file" id="scene-file" accept=".json,application/json,text/plain">
  <details><summary style="cursor:pointer;padding:8px 0">Paste JSON instead</summary>
  <textarea id="scene-text" aria-label="Analysis JSON" rows="3" style="width:100%"></textarea>
  <button type="button" id="scene-paste">Apply JSON</button></details>
- <p id="scene-status" role="status"></p>`;
+`;
 $('film-options').append(ui);
 const dialog=ui.closest('dialog'),source=$('scene-source'),media=$('scene-media'),note=$('scene-status');
 const output=$('scene-download'),save=output.querySelector('a');
@@ -204,7 +220,7 @@ const googleSelected=()=>googleTest&&source.value==='google-test';
 let id,url,file,task;
 function reset(){
  if(url)URL.revokeObjectURL(url);
- url=file=null;output.hidden=true;output.querySelector('img').removeAttribute('src');save.removeAttribute('href');
+ url=file=null;output.hidden=true;output.querySelector('img').removeAttribute('src');save.removeAttribute('href');$('scene-open').removeAttribute('href');
 }
 function refresh(){
  const item=read(id);
@@ -264,8 +280,16 @@ new MutationObserver(()=>{
   task?.abort();reset();media.value='';$('scene-text').value='';
  }
 }).observe(dialog,{attributes:true,attributeFilter:['open']});
-$('scene-share').onclick=async()=>{
- try{await navigator.share({files:[file]})}catch(error){if(error.name!=='AbortError')note.textContent='Use Save sheet instead.'}
+function showStatus(text){
+ note.textContent=text;
+ requestAnimationFrame(()=>{if(dialog.open)note.scrollIntoView({block:'nearest'})});
+}
+$('scene-share').onclick=()=>{
+ if(!file)return;
+ return shareSheet(navigator,file,()=>{
+  $('scene-save-tip').textContent='File sharing unavailable. Use Download JPG or touch and hold the image below to save it.';
+  $('scene-save-tip').scrollIntoView({block:'center'});
+ });
 };
 function waitFor(el,event,signal){
  return new Promise((resolve,reject)=>{
@@ -419,10 +443,15 @@ $('scene-export').onclick=async()=>{
   task.signal.throwIfAborted();
   if(!dialog.open||id!==api.plan().shot.id)return;
   file=new File([blob],'OFFSET-'+code(id)+'.jpg',{type:'image/jpeg'});
-  save.href=url=URL.createObjectURL(file);save.download=file.name;save.target='_blank';save.rel='noopener';
-  $('scene-share').hidden=!navigator.canShare?.({files:[file]});
-  output.querySelector('img').src=url;output.hidden=false;note.textContent='Sheet ready. Save or share it with ChatGPT.';
- }catch(error){note.textContent=task.signal.aborted?'Sheet export stopped.':error.message}
+  save.href=url=URL.createObjectURL(file);save.download=file.name;
+  $('scene-open').href=url;
+  $('scene-save-tip').textContent='On iPad, touch and hold the image to save it to Photos.';
+  output.querySelector('img').src=url;output.hidden=false;
+  note.textContent='Sheet ready · '+file.name;
+  requestAnimationFrame(()=>{if(dialog.open)note.scrollIntoView({block:'start'})});
+ }catch(error){
+  showStatus(task.signal.aborted?'Sheet export stopped.':'No sheet created. '+error.message);
+ }
  finally{
   clearTimeout(timer);task=null;controls.forEach(el=>el.disabled=false);$('scene-export').textContent=googleSelected()?'Capture 6 views':source.selectedIndex===2?'Analyze shot':'Export for ChatGPT';
  }
