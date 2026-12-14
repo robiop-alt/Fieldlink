@@ -714,6 +714,121 @@ function updateCameraFrustum(horizontalFov=lastCameraHorizontalFov){
  });
  framing.render();
 }
+// Cinematic Preview: a single display pass, shared by the monitor and canvas recorder.
+const cinematicPanel=document.querySelector('#tool-light .sim-sun-controls');
+let cinematicStage=null;
+if(cinematicPanel){
+ cinematicPanel.insertAdjacentHTML('afterbegin',`
+  <label style="gap:7px"><input type="checkbox" id="cine-on" aria-controls="cine-settings"> Cinematic Preview
+   <span style="font:600 10px monospace;letter-spacing:1px;color:#9dd9ff;background:#15232e;border:1px solid #41647a;border-radius:4px;padding:2px 5px">ALPHA</span>
+  </label>
+  <div id="cine-settings" hidden style="flex:1 1 100%;min-width:0">
+   <div style="display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center">
+    <select id="cine-look" aria-label="Film look" style="width:auto;margin:0"><option value="0">Natural</option><option value="1">Warm</option><option value="-1">Cool</option></select>
+    <label style="flex:1;display:flex;align-items:center;gap:8px;min-width:175px">Mix
+     <input type="range" id="cine-mix" min="0" max="100" value="85" style="flex:1;min-width:70px;accent-color:#9dd9ff;margin:0">
+     <output for="cine-mix" id="cine-percent">85%</output>
+    </label>
+    <label><input type="checkbox" id="cine-clouds" checked> Clouds</label>
+   </div>
+  </div>`);
+ $('cine-on').addEventListener('change',syncCinematic);
+ $('cine-mix').addEventListener('input',()=>{$('cine-percent').textContent=$('cine-mix').value+'%'});
+}
+const cinematicShader=`
+uniform sampler2D colorTexture;
+uniform sampler2D depthTexture;
+uniform float strength;
+uniform float lookBias;
+uniform float night;
+uniform float clouds;
+uniform vec3 lightRay;
+in vec2 v_textureCoordinates;
+
+float cineHash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float cineNoise(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f=f*f*(3.0-2.0*f);
+ return mix(mix(cineHash(i),cineHash(i+vec2(1,0)),f.x),
+            mix(cineHash(i+vec2(0,1)),cineHash(i+vec2(1)),f.x),f.y);
+}
+void main(){
+ vec2 uv=v_textureCoordinates;
+ vec4 src=texture(colorTexture,uv);
+ float depth=texture(depthTexture,uv).r;
+ vec4 eye=czm_windowToEyeCoordinates(gl_FragCoord.xy,depth);
+ vec3 ray=normalize(czm_inverseViewRotation*eye.xyz);
+ vec3 up=normalize(czm_viewerPositionWC);
+ float altitude=dot(ray,up);
+ float facing=max(dot(ray,lightRay),0.0);
+ float lowSun=1.0-smoothstep(.0,.48,dot(up,lightRay));
+ float warm=lowSun*pow(facing,4.0);
+ vec3 horizon=mix(vec3(.84,.88,.91),vec3(1.,.69,.44),warm);
+ horizon=mix(horizon,vec3(.12,.18,.28),night);
+ vec3 rgb=src.rgb;
+ if(depth>=1.0){
+  float t=1.-exp(-max(altitude,0.)*3.4);
+  rgb=mix(horizon,mix(vec3(.18,.43,.71),vec3(.018,.04,.10),night),t);
+  if(clouds>.5 && altitude>.005){
+   // World-space directions keep cloud features fixed as the camera rotates.
+   vec3 east=normalize(cross(vec3(0.,0.,1.),up));
+   vec2 p=vec2(dot(ray,east),dot(ray,cross(up,east)))*2.4/(altitude+.09);
+   float n=.54*cineNoise(p)+.27*cineNoise(p*2.13)+.13*cineNoise(p*4.35)+.06*cineNoise(p*9.1);
+   float cover=smoothstep(.49,.78,n)*smoothstep(.005,.16,altitude);
+   vec3 cloud=mix(vec3(.72,.76,.82),vec3(1.,.99,.96),smoothstep(.45,.75,n));
+   rgb=mix(rgb,mix(cloud,vec3(.08,.115,.18),night),cover*.88);
+  }
+  rgb+=vec3(1.,.85,.65)*(.15*pow(facing,12.)+.36*pow(facing,240.))*(1.-night);
+  rgb=mix(src.rgb,rgb,smoothstep(-.16,-.01,altitude));
+ }else{
+  float metres=length(eye.xyz)/max(abs(eye.w),.000001);
+  float haze=min(.58,1.-exp(-max(metres-50.,0.)*.00025));
+  rgb=mix(rgb,horizon,haze);
+ }
+ float luma=dot(rgb,vec3(.2126,.7152,.0722));
+ rgb=mix(vec3(luma),rgb,.92);
+ rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
+ rgb+=vec3(.07,.012,-.068)*lookBias*(.25+.75*luma);
+ rgb*=1.-.16*dot(uv-.5,uv-.5);
+ out_FragColor=vec4(mix(src.rgb,clamp(rgb,0.,1.),strength),src.a);
+}`;
+function syncCinematic(){
+ if(!cinematicPanel)return;
+ const toggle=$('cine-on');
+ $('cine-settings').hidden=!toggle.checked;
+ if(!viewer||viewer.isDestroyed())return;
+ const scene=viewer.scene,C=window.Cesium;
+ if(!toggle.checked){
+  if(cinematicStage)scene.postProcessStages.remove(cinematicStage);
+  cinematicStage=null;
+  return;
+ }
+ if(cinematicStage)return;
+ try{
+  if(!scene.context.depthTexture)throw Error('Depth texture unavailable');
+  const direction=new C.Cartesian3();
+  cinematicStage=scene.postProcessStages.add(new C.PostProcessStage({
+   name:'offset_cinematic_alpha',fragmentShader:cinematicShader,
+   uniforms:{
+    strength:()=>Number($('cine-mix').value)/100,
+    lookBias:()=>Number($('cine-look').value),
+    clouds:()=>$('cine-clouds').checked?1:0,
+    night:()=>duskAmount,
+    lightRay:()=>C.Cartesian3.negate(scene.light.direction,direction)
+   }
+  }));
+ }catch(error){
+  toggle.checked=false;
+  $('cine-settings').hidden=true;
+  status('Cinematic Preview unavailable on this device.');
+  console.warn(error);
+ }
+}
+
 function installCameraNavigation(scene){
  const controller=scene.screenSpaceCameraController;
  controller.inertiaSpin=0;
@@ -1380,7 +1495,7 @@ async function initialise(run){
  overlay('');
  renderRoute();showCamera();
  document.dispatchEvent(new Event('offset:sim-ready'));
- applySplitLayout();applySun(true);
+ applySplitLayout();applySun(true);syncCinematic();
  sampleRouteTerrain(run);
  status('3D camera follows each waypoint camera cone · sampling terrain heights.');
  loadBuildings(route(core()?.getShot())[core()?.getActiveWaypoint()]||route(core()?.getShot())[0],run);
@@ -1392,6 +1507,7 @@ function destroy(){
  discardBuildingTileset();
  terrainEpoch++;terrainHeights=[];terrainSignature='';terrainProvider=null;terrainReady=false;
  if(selectionHandler){selectionHandler.destroy();selectionHandler=null}
+ cinematicStage=null;
  if(viewer){viewer.destroy();viewer=null}
  lastCameraHorizontalFov=null;orbitBounds=null;
  clearCameraMap();clearSplitMap();sunSnapshot=null;duskAmount=0;
