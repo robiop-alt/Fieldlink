@@ -826,42 +826,19 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
  float vertical=1.-smoothstep(.23,.56,abs(n.z));
  float trees=green*(1.-.85*smoothstep(.84,.995,abs(n.z)));
  vec3 rgb=base;
- if(vertical>.001 && green<.96){
-  // Two perpendicular projections avoid stretching across corners.
-  vec2 facade=vec2(abs(n.x)>abs(n.y)?p.y:p.x,p.z);
-  vec2 cell=facade/sceneScale.xy;
-  vec2 id=floor(cell),q=fract(cell)-.5;
-  float seed=cineHash(id);
-  float a=clamp(pixel*.34,.008,.19);
-  float bay=cineHash(vec2(id.x,13.));
-  float edge=max(abs(q.x)-mix(.19,.31,smoothstep(.1,.8,bay)),abs(q.y)-.306);
-  float opening=1.-smoothstep(-a,a,edge);
-  float pane=1.-smoothstep(-a,a,edge+.039);
-  float bar=1.-smoothstep(.009,.009+a,abs(q.x));
-  float curtain=smoothstep(.32,.34,seed)*smoothstep(.22,.26,q.y+seed*.42);
-  vec3 glass=mix(base*.20+vec3(.045,.075,.10)*(1.-night),base*.78,seed*.38+curtain*.29);
-  glass+=vec3(.07,.10,.13)*smoothstep(-.3,.3,q.y)*(1.-night);
-  if(cityLights>.5)glass+=night*step(1.-sceneGrade.x,seed)*mix(vec3(1.,.66,.34),vec3(.88,.89,1.),step(.94,seed))*.94;
-  vec2 brick=facade/vec2(.42,.17);
-  brick.x+=.5*mod(floor(brick.y),2.);
-  float grain=(cineHash(floor(brick))-.5)*(1.-smoothstep(.045,.19,pixel));
-  float pier=smoothstep(.39,.46,abs(q.x));
-  vec3 masonry=base*(1.+grain*.18-.16*smoothstep(.43,.49,abs(q.y))+.08*pier+.08*(bay-.5));
-  if(sceneFacade.x>=0.)masonry=mix(masonry,sceneFacade*(.17+dot(masonry,vec3(.42,.82,.16))),.52);
-  vec3 finish=mix(masonry,base*.51,opening);
-  finish=mix(finish,glass,pane*(1.-.73*bar));
-  float sill=(1.-smoothstep(.012,.012+a,abs(q.y+.33)))*(1.-smoothstep(.26,.29,abs(q.x)));
-  finish+=base*.26*sill;
-  rgb=mix(base,finish,vertical*(1.-green)*coverage);
+ // Retain photographed openings and surface detail. Tint only when a shot
+ // has an imported material palette, preserving the underlying luminance.
+ if(sceneFacade.x>=0. && vertical>.001){
+  vec3 weights=vec3(.2126,.7152,.0722);
+  vec3 tint=sceneFacade/max(.15,dot(sceneFacade,weights));
+  rgb=mix(base,tint*dot(base,weights),.18*vertical*(1.-green)*coverage);
  }
  if(trees>.005){
-  // Layered crown, branch and leaf scales in a fixed oblique projection.
+  // Broad crown and branch variations in a fixed oblique projection.
   vec2 b=vec2(p.x+.43*p.y,p.z+.69*p.y);
   float crown=cineNoise(b*.41/sceneScale.z);
   float branch=cineNoise(b*1.61+crown*1.9);
-  float leaf=cineNoise(b*6.7+branch*2.);
-  float fleck=cineNoise(b*17.+leaf);
-  float light=.46*crown+.31*branch+.23*mix(.5,leaf,1.-smoothstep(.09,.29,pixel));
+  float light=.7*crown+.3*mix(.5,branch,1.-smoothstep(.1,.32,pixel));
   float shade=smoothstep(.19,.81,light);
   vec3 tint=mix(vec3(.22,.32,.19),vec3(.83,.95,.48),shade);
   if(sceneFoliage.x>=0.)tint=mix(tint,sceneFoliage*(.58+1.86*shade),.65);
@@ -869,58 +846,10 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
   tint=mix(tint,vec3(.55,.52,.45)*(.5+shade),winter*.68);
   if(weather==4.)tint=mix(tint,vec3(1.32,1.36,1.41),smoothstep(.47,.74,light)*.8);
   float value=clamp(dot(base,vec3(.28,.57,.15)),.05,.66);
-  vec3 foliage=tint*(value*1.65+.05)*(1.+(fleck-.5)*.52*(1.-smoothstep(.04,.14,pixel)));
-  foliage*=.85+.36*branch;
-  rgb=mix(rgb,foliage,coverage*trees);
+  vec3 foliage=tint*(value*1.65+.05);
+  rgb=mix(rgb,foliage,coverage*trees*.32);
  }
  return rgb;
-}
-// Locate the nearest visible strip of foliage, then extend its silhouette
-// by a varying physical distance. Sample depth only on the leafy side.
-vec3 crownEdge(vec2 uv,vec3 color,vec3 ray,float range,mat3 basis){
- vec2 size=vec2(textureSize(depthTexture,0));
- vec3 origin=basis*cameraOffset;
- vec3 direction=basis*ray;
- float nearest=range;
- for(int i=0;i<4;i++){
-  vec2 side=i==0?vec2(0,-1):i==1?vec2(-1,0):i==2?vec2(1,0):vec2(0,1);
-  vec2 stepUV=side*size.y*(i==0?.052:.032)/size;
-  vec2 st=uv+stepUV;
-  vec3 c=texture(colorTexture,st).rgb;
-  if(vegetation(c)<.35)continue;
-  float z=texture(depthTexture,st).r;
-  if(z>=1.)continue;
-  vec4 e=czm_windowToEyeCoordinates(st*size,z);
-  float dist=length(e.xyz)/max(abs(e.w),.000001);
-  if(dist>270.||dist+1.>nearest)continue;
-  float lo=0.,hi=1.;
-  for(int j=0;j<5;j++){
-   float mid=(lo+hi)*.5;
-   if(vegetation(texture(colorTexture,uv+stepUV*mid).rgb)>.35)hi=mid;
-   else lo=mid;
-  }
-  st=uv+stepUV*hi;
-  z=texture(depthTexture,st).r;
-  if(z>=1.)continue;
-  e=czm_windowToEyeCoordinates(st*size,z);
-  vec3 v=basis*(czm_inverseViewRotation*(e.xyz/max(abs(e.w),.000001)));
-  dist=length(v);
-  if(dist+1.>nearest)continue;
-  vec3 edge=origin+v;
-  vec3 pos=origin+direction*dist;
-  vec2 b=edge.xz+edge.y*vec2(.43,.69);
-  vec2 coord=pos.xz+pos.y*vec2(.43,.69);
-  float bulge=pow(cineNoise(b*.31),1.5);
-  float radius=(.12+(i==0?4.1:2.1)*bulge+.53*cineNoise(b*1.6))*sceneScale.z;
-  float rim=cineNoise(coord*5.)*.54+cineNoise(coord*13.)*.28;
-  float alpha=smoothstep(-.12,.16,radius+rim-.46-length(pos-edge));
-  if(alpha<.01)continue;
-  float height=clamp((pos.z-edge.z)/radius,-1.,1.);
-  vec3 leaves=material(c,pos,vec3(0.,1.,0.),dist,1.,dist/size.y);
-  color=mix(color,leaves*(.87+.27*height),alpha*(1.-smoothstep(.81,1.,hi))*(1.-smoothstep(150.,270.,dist)));
-  nearest=dist;
- }
- return color;
 }
 // Precipitation is driven by the file timestamp, independent of render speed.
 float precipitation(vec2 uv,float layer,bool snow){
@@ -956,6 +885,13 @@ void main(){
  normal/=max(length(normal),.000001);
  float pixel=min(length(dx),length(dy));
  bool reconstruct=rebuild>.001 && (compareMode<.5||uv.x>.5);
+ // Keep solid waypoint and drone marker pixels out of the film pass.
+ if(min(distance(src.rgb,vec3(178.,255.,148.)/255.),
+        distance(src.rgb,vec3(71.,214.,149.)/255.))<.018 ||
+    distance(src.rgb,vec3(245.,229.,164.)/255.)<.012){
+  out_FragColor=src;
+  return;
+ }
  bool grey=weather>=2.;
  vec3 mist=mix(vec3(.72,.76,.80),vec3(.085,.115,.17),night);
  if(depth>=1.0){
@@ -975,8 +911,8 @@ void main(){
   rgb=mix(src.rgb,rgb,smoothstep(-.16,-.01,altitude));
  }else{
   if(detailAmount>0.){
-   float correction=clamp(cineDetail(uv,src.rgb),-.095,.095);
-   rgb=clamp(rgb+correction*detailAmount,0.,1.);
+   float correction=clamp(cineDetail(uv,src.rgb),-.048,.048);
+   rgb=clamp(rgb+correction*detailAmount*mix(.55,.18,vegetation(src.rgb)),0.,1.);
   }
   if(reconstruct && metres<850.)
    rgb=material(rgb,local,normal,metres,vegetation(src.rgb),pixel);
@@ -986,19 +922,24 @@ void main(){
    rgb*=weather==3.?vec3(.69,.75,.83):vec3(.86,.9,.95);
    haze=1.-exp(-metres*(weather==5.?.006:weather==4.?.002:.001));
   }
-  if(!reconstruct && cityLights>.5 && night>.001){
-   vec2 grid=vec2(abs(normal.x)>abs(normal.y)?local.y:local.x,local.z)/vec2(3.,3.3);
+  // Add only emitted light, on smooth upright surfaces after sunset.
+  if(cityLights>.5 && night>.001 && metres<650.){
+   float wall=(1.-smoothstep(.12,.31,abs(normal.z)))*smoothstep(.9,1.,length(normal));
+   float leafMask=smoothstep(.0,.07,(src.g-src.b)/max(.08,src.g))
+                 *smoothstep(.72,.98,src.g/max(.06,src.r));
+   float surfaceMask=1.-smoothstep(.13,.48,length(dx)+length(dy));
+   vec2 spacing=reconstruct?sceneScale.xy:vec2(3.,3.3);
+   vec2 grid=vec2(abs(normal.x)>abs(normal.y)?local.y:local.x,local.z)/spacing;
    float seed=cineHash(floor(grid));
    vec2 cell=abs(fract(grid)-.5);
-   float glow=1.-smoothstep(.15,.3,max(cell.x,cell.y));
-   float wall=1.-smoothstep(.28,.55,abs(normal.z));
+   float glow=1.-smoothstep(.12,.30,max(cell.x,cell.y));
+   float lit=reconstruct?sceneGrade.x:.28;
    rgb+=mix(vec3(1.,.64,.29),vec3(.83,.88,1.),step(.94,seed))
-    *night*wall*step(.72,seed)*glow*(1.-smoothstep(180.,850.,metres))*.86;
+    *night*wall*surfaceMask*(1.-max(leafMask,vegetation(src.rgb)))*step(1.-lit,seed)
+    *glow*(1.-smoothstep(180.,650.,metres))*.68;
   }
   rgb=mix(rgb,grey?mist:horizon,haze);
  }
- if(reconstruct && rebuild>.5 && vegetation(src.rgb)<.5)
-  rgb=crownEdge(uv,rgb,ray,metres,basis);
  float luma=dot(rgb,vec3(.2126,.7152,.0722));
  rgb=mix(vec3(luma),rgb,.92);
  rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
