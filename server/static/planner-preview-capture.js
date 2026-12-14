@@ -265,7 +265,7 @@ async function exportFilm(job,api,plan,weather,lights,trial,progress){
   panel.classList.add('sim-recording');enterClean();back.hidden=true;
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   check();fitRecordingView();
-  film=api.beginFilm(plan,weather,lights);
+  film=api.beginFilm(plan,weather,lights,Number($('film-rebuild').value));
   [state.canvas.width,state.canvas.height]=dimensions();
   state.ctx=state.canvas.getContext('2d',{alpha:false});
   for(let i=0;i<count;i++){
@@ -302,6 +302,8 @@ function installFilmExport(){
  dialog.innerHTML=`<h2>Render in AI <small style="color:#9dd9ff">ALPHA</small></h2>
   <div id="film-options">
    <p id="film-date"></p>
+   <label>Reconstruction · Alpha<select id="film-rebuild"></select></label>
+   <p>Simulated facades and foliage. Details may differ from the location.</p>
    <label>Weather<select id="film-weather"><option>Clear / sunny</option><option selected>Partly cloudy</option><option>Overcast</option><option>Rain</option><option>Snow</option><option>Fog</option></select></label>
    <label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input type="checkbox" id="film-lights" checked> City lights after sunset</label>
    <p>Local AI Detail · Simulated weather and window lights. Uses shot time and Auto night. Keep this tab open and visible.</p>
@@ -311,11 +313,13 @@ function installFilmExport(){
   <button type="button" class="secondary" id="film-test">Test 5 s</button>
   <button type="button" class="secondary" id="film-close">Cancel</button></div>`;
  document.body.append(dialog);
+ $('film-rebuild').innerHTML=$('cine-rebuild').innerHTML;
  const meter=dialog.querySelector('progress'),info=dialog.querySelector('[role=status]');
  const full=$('film-full'),test=$('film-test');
  launch.onclick=()=>{
   const api=bridge(),plan=api.plan();
   if(!api.viewer()||!(plan.total>0)){api.status('Add two different waypoints and load 3D before rendering.');return}
+  $('film-rebuild').value=$('cine-on').checked?$('cine-rebuild').value:'.67';
   $('film-date').textContent=plan.shot?.date?plan.shot.date+' · '+$('sim-sun-time-label').textContent+' · UTC offset '+$('sim-sun-utc').value:'No shot date · daylight only. Set Shot date for sun and night.';
   info.textContent='1080p · 25 fps · '+(plan.total/api.telemetry().speed).toFixed(1)+' s · Silent MP4';
   dialog.showModal();

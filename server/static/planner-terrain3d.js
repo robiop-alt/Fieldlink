@@ -745,8 +745,16 @@ if(cinematicPanel){
     <label style="display:flex;align-items:center;gap:6px;min-height:34px;white-space:nowrap" title="Local neural sharpening and finer 3D detail where available">
      <input type="checkbox" id="cine-detail"> AI Detail
     </label>
+    <label>Reconstruction · Alpha
+     <select id="cine-rebuild" style="width:auto;margin:0"><option value="0">Off</option><option value=".35">Low</option><option value=".67">Medium</option><option value="1">High</option></select>
+    </label>
+    <label><input type="checkbox" id="cine-compare" disabled> Before / After</label>
    </div>
   </div>`);
+ $('cine-rebuild').addEventListener('change',()=>{
+  $('cine-compare').disabled=!Number($('cine-rebuild').value);
+  if($('cine-compare').disabled)$('cine-compare').checked=false;
+ });
  $('cine-on').addEventListener('change',()=>{syncCinematic();applyQuality()});
  $('cine-detail').addEventListener('change',applyQuality);
  $('cine-mix').addEventListener('input',()=>{$('cine-percent').textContent=$('cine-mix').value+'%'});
@@ -763,6 +771,11 @@ uniform float weather;
 uniform float filmSeconds;
 uniform float cityLights;
 uniform vec3 cameraOffset;
+uniform vec3 anchorUp;
+uniform float rebuild;
+uniform float compareMode;
+uniform float autumn;
+uniform float winter;
 uniform vec3 lightRay;
 in vec2 v_textureCoordinates;
 
@@ -799,6 +812,110 @@ float cineNoise(vec2 p){
  return mix(mix(cineHash(i),cineHash(i+vec2(1,0)),f.x),
             mix(cineHash(i+vec2(0,1)),cineHash(i+vec2(1)),f.x),f.y);
 }
+// Local coordinates measured in metres. Keep all random seeds independent of time.
+float vegetation(vec3 c){
+ float green=(c.g-max(c.r*.93,c.b*1.04))/max(.09,c.g);
+ return smoothstep(.045,.21,green)*smoothstep(.036,.13,c.g);
+}
+vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
+ float coverage=rebuild*(1.-smoothstep(280.,850.,metres));
+ float vertical=1.-smoothstep(.23,.56,abs(n.z));
+ float trees=green*(1.-.85*smoothstep(.84,.995,abs(n.z)));
+ vec3 rgb=base;
+ if(vertical>.001 && green<.96){
+  // Two perpendicular projections avoid stretching across corners.
+  vec2 facade=vec2(abs(n.x)>abs(n.y)?p.y:p.x,p.z);
+  vec2 cell=facade/vec2(2.85,3.3);
+  vec2 id=floor(cell),q=fract(cell)-.5;
+  float seed=cineHash(id);
+  float a=clamp(pixel*.34,.008,.19);
+  float bay=cineHash(vec2(id.x,13.));
+  float edge=max(abs(q.x)-mix(.19,.31,smoothstep(.1,.8,bay)),abs(q.y)-.306);
+  float opening=1.-smoothstep(-a,a,edge);
+  float pane=1.-smoothstep(-a,a,edge+.039);
+  float bar=1.-smoothstep(.009,.009+a,abs(q.x));
+  float curtain=smoothstep(.32,.34,seed)*smoothstep(.22,.26,q.y+seed*.42);
+  vec3 glass=mix(base*.20+vec3(.045,.075,.10)*(1.-night),base*.78,seed*.38+curtain*.29);
+  glass+=vec3(.07,.10,.13)*smoothstep(-.3,.3,q.y)*(1.-night);
+  if(cityLights>.5)glass+=night*step(.72,seed)*mix(vec3(1.,.66,.34),vec3(.88,.89,1.),step(.94,seed))*.94;
+  vec2 brick=facade/vec2(.42,.17);
+  brick.x+=.5*mod(floor(brick.y),2.);
+  float grain=(cineHash(floor(brick))-.5)*(1.-smoothstep(.045,.19,pixel));
+  float pier=smoothstep(.39,.46,abs(q.x));
+  vec3 masonry=base*(1.+grain*.18-.16*smoothstep(.43,.49,abs(q.y))+.08*pier+.08*(bay-.5));
+  vec3 finish=mix(masonry,base*.51,opening);
+  finish=mix(finish,glass,pane*(1.-.73*bar));
+  float sill=(1.-smoothstep(.012,.012+a,abs(q.y+.33)))*(1.-smoothstep(.26,.29,abs(q.x)));
+  finish+=base*.26*sill;
+  rgb=mix(base,finish,vertical*(1.-green)*coverage);
+ }
+ if(trees>.005){
+  // Layered crown, branch and leaf scales in a fixed oblique projection.
+  vec2 b=vec2(p.x+.43*p.y,p.z+.69*p.y);
+  float crown=cineNoise(b*.41);
+  float branch=cineNoise(b*1.61+crown*1.9);
+  float leaf=cineNoise(b*6.7+branch*2.);
+  float fleck=cineNoise(b*17.+leaf);
+  float light=.46*crown+.31*branch+.23*mix(.5,leaf,1.-smoothstep(.09,.29,pixel));
+  float shade=smoothstep(.19,.81,light);
+  vec3 tint=mix(vec3(.22,.32,.19),vec3(.83,.95,.48),shade);
+  tint=mix(tint,vec3(.98,.54,.18)*(.36+shade),autumn*smoothstep(.34,.73,crown));
+  tint=mix(tint,vec3(.55,.52,.45)*(.5+shade),winter*.68);
+  if(weather==4.)tint=mix(tint,vec3(1.32,1.36,1.41),smoothstep(.47,.74,light)*.8);
+  float value=clamp(dot(base,vec3(.28,.57,.15)),.05,.66);
+  vec3 foliage=tint*(value*1.65+.05)*(1.+(fleck-.5)*.52*(1.-smoothstep(.04,.14,pixel)));
+  foliage*=.85+.36*branch;
+  rgb=mix(rgb,foliage,coverage*trees);
+ }
+ return rgb;
+}
+// Locate the nearest visible strip of foliage, then extend its silhouette
+// by a varying physical distance. Sample depth only on the leafy side.
+vec3 crownEdge(vec2 uv,vec3 color,vec3 ray,float range,mat3 basis){
+ vec2 size=vec2(textureSize(depthTexture,0));
+ vec3 origin=basis*cameraOffset;
+ vec3 direction=basis*ray;
+ float nearest=range;
+ for(int i=0;i<4;i++){
+  vec2 side=i==0?vec2(0,-1):i==1?vec2(-1,0):i==2?vec2(1,0):vec2(0,1);
+  vec2 stepUV=side*size.y*(i==0?.052:.032)/size;
+  vec2 st=uv+stepUV;
+  vec3 c=texture(colorTexture,st).rgb;
+  if(vegetation(c)<.35)continue;
+  float z=texture(depthTexture,st).r;
+  if(z>=1.)continue;
+  vec4 e=czm_windowToEyeCoordinates(st*size,z);
+  float dist=length(e.xyz)/max(abs(e.w),.000001);
+  if(dist>270.||dist+1.>nearest)continue;
+  float lo=0.,hi=1.;
+  for(int j=0;j<5;j++){
+   float mid=(lo+hi)*.5;
+   if(vegetation(texture(colorTexture,uv+stepUV*mid).rgb)>.35)hi=mid;
+   else lo=mid;
+  }
+  st=uv+stepUV*hi;
+  z=texture(depthTexture,st).r;
+  if(z>=1.)continue;
+  e=czm_windowToEyeCoordinates(st*size,z);
+  vec3 v=basis*(czm_inverseViewRotation*(e.xyz/max(abs(e.w),.000001)));
+  dist=length(v);
+  if(dist+1.>nearest)continue;
+  vec3 edge=origin+v;
+  vec3 pos=origin+direction*dist;
+  vec2 b=edge.xz+edge.y*vec2(.43,.69);
+  vec2 coord=pos.xz+pos.y*vec2(.43,.69);
+  float bulge=pow(cineNoise(b*.31),1.5);
+  float radius=.12+(i==0?4.1:2.1)*bulge+.53*cineNoise(b*1.6);
+  float rim=cineNoise(coord*5.)*.54+cineNoise(coord*13.)*.28;
+  float alpha=smoothstep(-.12,.16,radius+rim-.46-length(pos-edge));
+  if(alpha<.01)continue;
+  float height=clamp((pos.z-edge.z)/radius,-1.,1.);
+  vec3 leaves=material(c,pos,vec3(0.,1.,0.),dist,1.,dist/size.y);
+  color=mix(color,leaves*(.87+.27*height),alpha*(1.-smoothstep(.81,1.,hi))*(1.-smoothstep(150.,270.,dist)));
+  nearest=dist;
+ }
+ return color;
+}
 // Precipitation is driven by the file timestamp, independent of render speed.
 float precipitation(vec2 uv,float layer,bool snow){
  vec2 p=uv*vec2(1.778,1.)*(snow?38.:76.)/layer;
@@ -824,6 +941,15 @@ void main(){
  vec3 horizon=mix(vec3(.84,.88,.91),vec3(1.,.69,.44),warm);
  horizon=mix(horizon,vec3(.12,.18,.28),night);
  vec3 rgb=src.rgb;
+ vec3 eastAxis=normalize(cross(vec3(0.,0.,1.),anchorUp));
+ mat3 basis=transpose(mat3(eastAxis,cross(anchorUp,eastAxis),anchorUp));
+ float metres=depth>=1.?1.e6:length(eye.xyz)/max(abs(eye.w),.000001);
+ vec3 local=basis*(cameraOffset+ray*metres);
+ vec3 dx=dFdx(local),dy=dFdy(local);
+ vec3 normal=cross(dx,dy);
+ normal/=max(length(normal),.000001);
+ float pixel=min(length(dx),length(dy));
+ bool reconstruct=rebuild>.001 && (compareMode<.5||uv.x>.5);
  bool grey=weather>=2.;
  vec3 mist=mix(vec3(.72,.76,.80),vec3(.085,.115,.17),night);
  if(depth>=1.0){
@@ -846,19 +972,15 @@ void main(){
    float correction=clamp(cineDetail(uv,src.rgb),-.095,.095);
    rgb=clamp(rgb+correction*detailAmount,0.,1.);
   }
-  float metres=length(eye.xyz)/max(abs(eye.w),.000001);
+  if(reconstruct && metres<850.)
+   rgb=material(rgb,local,normal,metres,vegetation(src.rgb),pixel);
   float haze=min(.58,1.-exp(-max(metres-50.,0.)*.00025));
   if(grey){
    rgb=mix(rgb,vec3(dot(rgb,vec3(.3,.59,.11))),.32);
    rgb*=weather==3.?vec3(.69,.75,.83):vec3(.86,.9,.95);
    haze=1.-exp(-metres*(weather==5.?.006:weather==4.?.002:.001));
   }
-  if(cityLights>.5 && night>.001){
-   // Anchor patterns to local world coordinates so lights stay on facades.
-   vec3 pos=cameraOffset+czm_inverseViewRotation*(eye.xyz/max(abs(eye.w),.000001));
-   vec3 east=normalize(cross(vec3(0.,0.,1.),up));
-   vec3 local=vec3(dot(pos,east),dot(pos,cross(up,east)),dot(pos,up));
-   vec3 normal=normalize(cross(dFdx(local),dFdy(local)));
+  if(!reconstruct && cityLights>.5 && night>.001){
    vec2 grid=vec2(abs(normal.x)>abs(normal.y)?local.y:local.x,local.z)/vec2(3.,3.3);
    float seed=cineHash(floor(grid));
    vec2 cell=abs(fract(grid)-.5);
@@ -869,6 +991,8 @@ void main(){
   }
   rgb=mix(rgb,grey?mist:horizon,haze);
  }
+ if(reconstruct && rebuild>.5 && vegetation(src.rgb)<.5)
+  rgb=crownEdge(uv,rgb,ray,metres,basis);
  float luma=dot(rgb,vec3(.2126,.7152,.0722));
  rgb=mix(vec3(luma),rgb,.92);
  rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
@@ -880,6 +1004,8 @@ void main(){
   rgb=mix(rgb,vec3(.88,.92,1.),drops*(snow?.74:.34)*(1.-night*.52));
  }
  out_FragColor=vec4(mix(src.rgb,clamp(rgb,0.,1.),strength),src.a);
+ if(compareMode>.5 && abs(uv.x-.5)<1./float(textureSize(colorTexture,0).x))
+  out_FragColor=vec4(.95,.97,1.,1.);
 }`;
 function syncCinematic(){
  if(!cinematicPanel)return;
@@ -895,7 +1021,16 @@ function syncCinematic(){
  if(cinematicStage)return;
  try{
   if(!scene.context.depthTexture)throw Error('Depth texture unavailable');
-  const direction=new C.Cartesian3();
+  const direction=new C.Cartesian3(),delta=new C.Cartesian3(),up=new C.Cartesian3();
+  let anchor=scene.camera.positionWC.clone(),lastPoint='';
+  function origin(){
+   const p=window.OFFSETPlanner?.getShot()?.route?.[0];
+   if(p&&lastPoint!==String(p)){
+    anchor=C.Cartesian3.fromDegrees(p[1],p[0]);
+    lastPoint=String(p);
+   }
+   return anchor;
+  }
   cinematicStage=scene.postProcessStages.add(new C.PostProcessStage({
    name:'offset_cinematic_alpha',fragmentShader:cinematicShader,
    uniforms:{
@@ -903,7 +1038,18 @@ function syncCinematic(){
     weather:()=>viewer.offsetFilm?.weather??-1,
     cityLights:()=>viewer.offsetFilm?.lights?1:0,
     filmSeconds:()=>viewer.offsetFilm?.seconds||0,
-    cameraOffset:()=>viewer.offsetFilm?C.Cartesian3.subtract(scene.camera.positionWC,viewer.offsetFilm.origin,viewer.offsetFilm.delta):C.Cartesian3.ZERO,
+    cameraOffset:()=>C.Cartesian3.subtract(scene.camera.positionWC,origin(),delta),
+    anchorUp:()=>C.Cartesian3.normalize(origin(),up),
+    rebuild:()=>viewer.offsetFilm?.rebuild??Number($('cine-rebuild').value),
+    compareMode:()=>!viewer.offsetFilm&&$('cine-compare').checked&&!document.querySelector('.sim-recording')?1:0,
+    winter:()=>{
+     const month=Number(window.OFFSETPlanner?.getShot()?.date?.slice(5,7));
+     return month===12||month===1||month===2?1:0;
+    },
+    autumn:()=>{
+     const month=Number(window.OFFSETPlanner?.getShot()?.date?.slice(5,7));
+     return month===10?.85:month===9||month===11?.45:0;
+    },
     lookBias:()=>Number($('cine-look').value),
     detailAmount:()=>viewer.offsetFilm||$('cine-detail').checked?1:0,
     clouds:()=>viewer.offsetFilm?(viewer.offsetFilm.weather?1:0):$('cine-clouds').checked?1:0,
@@ -1933,11 +2079,11 @@ window.OFFSETPlannerPresentation={
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
  },
- beginFilm(plan,weather,lights){
-  const C=window.Cesium,current=viewer,previous=playElapsed,wasOn=$('cine-on').checked;
+ beginFilm(plan,weather,lights,rebuild){
+  const current=viewer,previous=playElapsed,wasOn=$('cine-on').checked;
   clearTimeout(stillQualityTimer);
   cameraMoving=false;
-  current.offsetFilm={weather,lights,seconds:0,origin:C.Cartesian3.fromDegrees(plan.points[0][1],plan.points[0][0]),delta:new C.Cartesian3()};
+  current.offsetFilm={weather,lights,rebuild,seconds:0};
   function end(){
    delete current.offsetFilm;
    $('cine-on').checked=wasOn;
