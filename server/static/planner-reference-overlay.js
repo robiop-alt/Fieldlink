@@ -289,6 +289,23 @@
   if(video)media.pause();
   recording={
    draw:(ctx,box)=>composite(ctx,box,media,options,format),
+   async seekFrame(seconds){
+    if(!video)return;
+    if(!Number.isFinite(media.duration))throw Error('Wait for the reference video to load.');
+    const target=Math.max(0,Math.min(media.duration,(options.sync?options.offset:startTime)+seconds));
+    if(Math.abs(media.currentTime-target)<.001&&!media.seeking&&media.readyState>=2)return;
+    await new Promise((resolve,reject)=>{
+     function done(){
+      clearTimeout(timer);media.removeEventListener('seeked',done);
+      if(media.seeking||media.readyState<2)reject(Error('Reference frame unavailable.'));
+      else resolve();
+     }
+     const timer=setTimeout(done,4000);
+     media.addEventListener('seeked',done);
+     media.currentTime=target;
+    });
+    processed=null;
+   },
    start(){if(video&&!options.sync)playVideo(media)},
    stop(){
     if(video){media.pause();media.currentTime=startTime}

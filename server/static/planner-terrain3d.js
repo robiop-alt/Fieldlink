@@ -309,6 +309,15 @@ function deviceQualityProfile(){
 }
 function applyQuality(){
  if(!viewer||viewer.isDestroyed())return;
+ if(viewer.offsetFilm){
+  viewer.resolutionScale=1920/Math.max(1,viewer.scene.canvas.clientWidth);
+  if(buildingTileset){
+   buildingTileset.maximumScreenSpaceError=4;
+   buildingTileset.foveatedScreenSpaceError=false;
+   buildingTileset.cullRequestsWhileMoving=false;
+  }
+  return;
+ }
  const setting=$('sim-quality')?.value||'auto',profile=deviceQualityProfile();
  const moving=playing||cameraMoving,performanceMode=setting==='performance';
  const navigating=cameraMoving&&!playing&&setting==='auto';
@@ -647,8 +656,9 @@ function defaultSunControls(){
 function applySun(forceAppearance=false){
  defaultSunControls();
  if(!viewer||viewer.isDestroyed()||!window.Cesium)return;
- const C=window.Cesium,active=$('sim-sun-toggle').checked;
- const autoDusk=$('sim-auto-dusk').checked;
+ const film=viewer.offsetFilm;
+ const C=window.Cesium,active=!!film||$('sim-sun-toggle').checked;
+ const autoDusk=!!film||$('sim-auto-dusk').checked;
  const points=route(core()?.getShot()),p=points[core()?.getActiveWaypoint()||0]||points[0];
  const date=p?shotSunDate():null;
  window.OFFSETMatch?.update(date,p,solarAngles,sunsetElevation);
@@ -674,7 +684,7 @@ function applySun(forceAppearance=false){
   const fromSun=C.Matrix4.multiplyByPointAsVector(enu,sunLocal,new C.Cartesian3());
   const direction=C.Cartesian3.negate(C.Cartesian3.normalize(fromSun,fromSun),new C.Cartesian3());
   light=new C.DirectionalLight({direction,intensity:daylight?1.3:.65});
-  shadows=daylight&&$('sim-quality').value!=='performance';
+  shadows=daylight&&(film?film.weather<2:$('sim-quality').value!=='performance');
  }else if(active&&p){
   description='Set Shot date to preview sunlight';
  }
@@ -749,6 +759,10 @@ uniform float lookBias;
 uniform float night;
 uniform float clouds;
 uniform float detailAmount;
+uniform float weather;
+uniform float filmSeconds;
+uniform float cityLights;
+uniform vec3 cameraOffset;
 uniform vec3 lightRay;
 in vec2 v_textureCoordinates;
 
@@ -785,6 +799,17 @@ float cineNoise(vec2 p){
  return mix(mix(cineHash(i),cineHash(i+vec2(1,0)),f.x),
             mix(cineHash(i+vec2(0,1)),cineHash(i+vec2(1)),f.x),f.y);
 }
+// Precipitation is driven by the file timestamp, independent of render speed.
+float precipitation(vec2 uv,float layer,bool snow){
+ vec2 p=uv*vec2(1.778,1.)*(snow?38.:76.)/layer;
+ p.x-=p.y*(snow?.12:.2);
+ p.y+=filmSeconds*(snow?4.:54.)*layer;
+ if(snow)p.x+=.28*sin(p.y*.15+filmSeconds*1.8);
+ vec2 id=floor(p);
+ vec2 d=fract(p)-.22-.56*vec2(cineHash(id),cineHash(id+13.));
+ d*=snow?vec2(1.):vec2(1.,.12);
+ return (1.-smoothstep(.012,snow?.082:.043,length(d)))*step(.68,cineHash(id+7.));
+}
 void main(){
  vec2 uv=v_textureCoordinates;
  vec4 src=texture(colorTexture,uv);
@@ -799,6 +824,8 @@ void main(){
  vec3 horizon=mix(vec3(.84,.88,.91),vec3(1.,.69,.44),warm);
  horizon=mix(horizon,vec3(.12,.18,.28),night);
  vec3 rgb=src.rgb;
+ bool grey=weather>=2.;
+ vec3 mist=mix(vec3(.72,.76,.80),vec3(.085,.115,.17),night);
  if(depth>=1.0){
   float t=1.-exp(-max(altitude,0.)*3.4);
   rgb=mix(horizon,mix(vec3(.18,.43,.71),vec3(.018,.04,.10),night),t);
@@ -812,6 +839,7 @@ void main(){
    rgb=mix(rgb,mix(cloud,vec3(.08,.115,.18),night),cover*.88);
   }
   rgb+=vec3(1.,.85,.65)*(.15*pow(facing,12.)+.36*pow(facing,240.))*(1.-night);
+  if(grey)rgb=mix(mist,rgb,weather==5.?.02:.19);
   rgb=mix(src.rgb,rgb,smoothstep(-.16,-.01,altitude));
  }else{
   if(detailAmount>0.){
@@ -820,13 +848,37 @@ void main(){
   }
   float metres=length(eye.xyz)/max(abs(eye.w),.000001);
   float haze=min(.58,1.-exp(-max(metres-50.,0.)*.00025));
-  rgb=mix(rgb,horizon,haze);
+  if(grey){
+   rgb=mix(rgb,vec3(dot(rgb,vec3(.3,.59,.11))),.32);
+   rgb*=weather==3.?vec3(.69,.75,.83):vec3(.86,.9,.95);
+   haze=1.-exp(-metres*(weather==5.?.006:weather==4.?.002:.001));
+  }
+  if(cityLights>.5 && night>.001){
+   // Anchor patterns to local world coordinates so lights stay on facades.
+   vec3 pos=cameraOffset+czm_inverseViewRotation*(eye.xyz/max(abs(eye.w),.000001));
+   vec3 east=normalize(cross(vec3(0.,0.,1.),up));
+   vec3 local=vec3(dot(pos,east),dot(pos,cross(up,east)),dot(pos,up));
+   vec3 normal=normalize(cross(dFdx(local),dFdy(local)));
+   vec2 grid=vec2(abs(normal.x)>abs(normal.y)?local.y:local.x,local.z)/vec2(3.,3.3);
+   float seed=cineHash(floor(grid));
+   vec2 cell=abs(fract(grid)-.5);
+   float glow=1.-smoothstep(.15,.3,max(cell.x,cell.y));
+   float wall=1.-smoothstep(.28,.55,abs(normal.z));
+   rgb+=mix(vec3(1.,.64,.29),vec3(.83,.88,1.),step(.94,seed))
+    *night*wall*step(.72,seed)*glow*(1.-smoothstep(180.,850.,metres))*.86;
+  }
+  rgb=mix(rgb,grey?mist:horizon,haze);
  }
  float luma=dot(rgb,vec3(.2126,.7152,.0722));
  rgb=mix(vec3(luma),rgb,.92);
  rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
  rgb+=vec3(.07,.012,-.068)*lookBias*(.25+.75*luma);
  rgb*=1.-.16*dot(uv-.5,uv-.5);
+ if(weather==3.||weather==4.){
+  bool snow=weather==4.;
+  float drops=precipitation(uv,1.,snow)+precipitation(uv,1.85,snow);
+  rgb=mix(rgb,vec3(.88,.92,1.),drops*(snow?.74:.34)*(1.-night*.52));
+ }
  out_FragColor=vec4(mix(src.rgb,clamp(rgb,0.,1.),strength),src.a);
 }`;
 function syncCinematic(){
@@ -847,10 +899,14 @@ function syncCinematic(){
   cinematicStage=scene.postProcessStages.add(new C.PostProcessStage({
    name:'offset_cinematic_alpha',fragmentShader:cinematicShader,
    uniforms:{
-    strength:()=>Number($('cine-mix').value)/100,
+    strength:()=>viewer.offsetFilm?1:Number($('cine-mix').value)/100,
+    weather:()=>viewer.offsetFilm?.weather??-1,
+    cityLights:()=>viewer.offsetFilm?.lights?1:0,
+    filmSeconds:()=>viewer.offsetFilm?.seconds||0,
+    cameraOffset:()=>viewer.offsetFilm?C.Cartesian3.subtract(scene.camera.positionWC,viewer.offsetFilm.origin,viewer.offsetFilm.delta):C.Cartesian3.ZERO,
     lookBias:()=>Number($('cine-look').value),
-    detailAmount:()=>$('cine-detail').checked?1:0,
-    clouds:()=>$('cine-clouds').checked?1:0,
+    detailAmount:()=>viewer.offsetFilm||$('cine-detail').checked?1:0,
+    clouds:()=>viewer.offsetFilm?(viewer.offsetFilm.weather?1:0):$('cine-clouds').checked?1:0,
     night:()=>duskAmount,
     lightRay:()=>C.Cartesian3.negate(scene.light.direction,direction)
    }
@@ -1486,12 +1542,12 @@ async function initialise(run){
  currentImageryLayer=layer;
  adaptivePenalty=0;cameraMoving=false;
  viewer.camera.moveStart.addEventListener(()=>{
-  if(playing)return;
+  if(playing||viewer.offsetFilm)return;
   clearTimeout(stillQualityTimer);
   if(cameraMoving)return;
   cameraMoving=true;applyQuality();
  });
- viewer.camera.moveEnd.addEventListener(()=>{if(!playing)queueStillQuality()});
+ viewer.camera.moveEnd.addEventListener(()=>{if(!playing&&!viewer.offsetFilm)queueStillQuality()});
  applyQuality();
  showGoogleControls();
  viewer.scene.globe.depthTestAgainstTerrain=false;
@@ -1605,7 +1661,7 @@ $('sim-expand').addEventListener('click',()=>{
  setExpanded(!panel?.classList.contains('sim-expanded'));
 });
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&document.querySelector('.shot-preview-panel.sim-expanded'))setExpanded(false);
+ if(event.key==='Escape'&&!document.querySelector('dialog[open]')&&document.querySelector('.shot-preview-panel.sim-expanded'))setExpanded(false);
 });
 const previewToggle=$('preview-3d-toggle');
 function syncAutomaticPreview(){
@@ -1877,6 +1933,34 @@ window.OFFSETPlannerPresentation={
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
  },
+ beginFilm(plan,weather,lights){
+  const C=window.Cesium,current=viewer,previous=playElapsed,wasOn=$('cine-on').checked;
+  clearTimeout(stillQualityTimer);
+  cameraMoving=false;
+  current.offsetFilm={weather,lights,seconds:0,origin:C.Cartesian3.fromDegrees(plan.points[0][1],plan.points[0][0]),delta:new C.Cartesian3()};
+  function end(){
+   delete current.offsetFilm;
+   $('cine-on').checked=wasOn;
+   playElapsed=previous;
+   if(current!==viewer||current.isDestroyed())return;
+   syncCinematic();applyQuality();applySun(true);syncTimeline(plan.total);
+  }
+  try{
+   $('cine-on').checked=true;
+   syncCinematic();
+   if(!cinematicStage)throw Error('Cinematic effects require depth textures.');
+   applyQuality();current.resize();applySun(true);
+   return {end,
+    move(seconds,fraction){
+     current.offsetFilm.seconds=seconds;
+     playElapsed=plan.total*fraction;
+     drawFlight(motionDistance(playElapsed,plan.total),plan);
+    },
+    ready:()=>cinematicStage?.ready,
+    loaded:()=>buildingTileset?buildingTileset.tilesLoaded:current.scene.globe.tilesLoaded
+   };
+  }catch(error){end();throw error}
+ },
  prepare(){
   stop();overview=false;$('sim-view').value='camera';
   const plan=flightData();drawFlight(0,plan);syncTimeline(plan.total);
@@ -1885,6 +1969,7 @@ window.OFFSETPlannerPresentation={
  enter(){
   if(!viewer||viewer.isDestroyed())return null;
   const current=viewer,panel=document.querySelector('.shot-preview-panel');
+  const previousFov=lastCameraHorizontalFov;
   const expanded=panel.classList.contains('sim-expanded'),layout=$('sim-layout').value;
   const entities=current.entities.show,inputs=current.scene.screenSpaceCameraController.enableInputs;
   const priorOverview=overview;
@@ -1894,7 +1979,7 @@ window.OFFSETPlannerPresentation={
   if(!playing)restorePreviewFrame();
   return ()=>{
    if(current.isDestroyed())return;
-   current.entities.show=entities;current.scene.screenSpaceCameraController.enableInputs=inputs;
+   lastCameraHorizontalFov=previousFov;current.entities.show=entities;current.scene.screenSpaceCameraController.enableInputs=inputs;
    if(!expanded)setExpanded(false);
    $('sim-layout').value=layout;overview=priorOverview;$('sim-view').value=overview?'overview':'camera';
    applySplitLayout();current.resize();if(!playing)restorePreviewFrame();

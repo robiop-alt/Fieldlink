@@ -181,6 +181,176 @@ async function record(){
   state.timer=setTimeout(()=>{if(!state.started){cleanup(state);session=null;leaveClean();ready();api.status('No 3D frames were available to record. Try again.')}},10000);
  }catch(error){cleanup(state);session=null;leaveClean();ready();api.status('Recording unavailable: '+error.message)}
 }
+// Offline export. The encoder clock follows shot time, never wall time.
+let filmJob=null;
+async function loadMuxer(){
+ if(window.Mp4Muxer)return;
+ await new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  const fail=()=>{script.remove();reject(Error('MP4 library unavailable. Check your connection and retry.'))};
+  const timer=setTimeout(fail,15000);
+  script.src='https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+  script.crossOrigin='anonymous';
+  script.integrity='sha384-wr0AQH9RBAKio/g7bHM5245MBCU5B/b0Y9u42cTxRYQQJXKEijZvWEJKL9JG26hs';
+  script.onload=()=>{clearTimeout(timer);resolve()};
+  script.onerror=()=>{clearTimeout(timer);fail()};
+  document.head.append(script);
+ });
+}
+async function filmCodec(seconds){
+ if(window.VideoEncoder&&window.VideoFrame){
+  for(const codec of ['avc1.640028','avc1.420028','vp09.00.41.08']){
+   const config={codec,width:1920,height:1080,framerate:25,latencyMode:'realtime',
+    bitrate:Math.min(14000000,Math.floor(900000000/seconds))};
+   if(codec.startsWith('avc'))config.avc={format:'avc'};
+   try{if((await VideoEncoder.isConfigSupported(config)).supported)return config}catch{}
+  }
+ }
+ throw Error('Offline video encoding unavailable. Try an updated browser or Record shot.');
+}
+function captureFilmFrame(job,state,film,index){
+ return new Promise((resolve,reject)=>{
+  const scene=state.viewer.scene,start=performance.now();
+  function finish(error){
+   clearTimeout(timer);remove();job.cancelFrame=null;
+   if(error)reject(error);else resolve();
+  }
+  const timer=setTimeout(()=>finish(Error('No 3D frame received. Keep this tab visible.')),12000);
+  const remove=scene.postRender.addEventListener(()=>{
+   try{
+    if(!film.ready()||(!film.loaded()&&performance.now()-start<(index?180:6000))){
+     scene.requestRender();return;
+    }
+    drawFrame(state);
+    finish();
+   }catch(error){finish(error)}
+  });
+  job.cancelFrame=()=>finish(Error('Render cancelled.'));
+  scene.requestRender();
+ });
+}
+async function exportFilm(job,api,plan,weather,lights,trial,progress){
+ const viewer=api.viewer(),duration=plan.total/api.telemetry().speed;
+ const seconds=trial?Math.min(duration,5):duration;
+ if(seconds>300)throw Error('The full shot exceeds five minutes. Try the 5 s test.');
+ const config=await filmCodec(seconds);
+ await loadMuxer();
+ if(job.cancelled)return;
+ const count=Math.max(2,Math.round(seconds*25));
+ const target=new Mp4Muxer.ArrayBufferTarget();
+ const mux=new Mp4Muxer.Muxer({target,video:{codec:config.avc?'avc':'vp9',width:1920,height:1080,frameRate:25},fastStart:'in-memory'});
+ const state={viewer,source:viewer.scene.canvas,canvas:document.createElement('canvas'),
+  framing:window.OFFSETPlannerFraming?.settings(plan.shot)};
+ let encoder,film,failure,bytes=0;
+ const check=()=>{
+  if(job.cancelled)throw Error('Render cancelled.');
+  if(failure)throw failure;
+ };
+ const camera=viewer.camera;
+ const prior={destination:camera.positionWC.clone(),orientation:{heading:camera.heading,pitch:camera.pitch,roll:camera.roll}};
+ const controller=viewer.scene.screenSpaceCameraController,collision=controller.enableCollisionDetection;
+ const fov=camera.frustum.fov;
+ try{
+  encoder=new VideoEncoder({output(chunk,meta){
+   if(failure)return;
+   try{
+    bytes+=chunk.byteLength;
+    if(bytes>144*1024*1024)throw Error('Video exceeds memory budget. Try a shorter shot.');
+    mux.addVideoChunk(chunk,meta);
+   }catch(error){failure=error}
+  },error:error=>{failure=error}});
+  encoder.configure(config);
+  if(api.isPlaying())api.stop(false);
+  state.reference=window.OFFSETPlannerReference?.beginRecording();
+  panel.classList.add('sim-recording');enterClean();back.hidden=true;
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  check();fitRecordingView();
+  film=api.beginFilm(plan,weather,lights);
+  [state.canvas.width,state.canvas.height]=dimensions();
+  state.ctx=state.canvas.getContext('2d',{alpha:false});
+  for(let i=0;i<count;i++){
+   check();
+   const time=seconds*i/(count-1);
+   film.move(time,time/duration);
+   await state.reference?.seekFrame?.(time);
+   check();
+   await captureFilmFrame(job,state,film,i);
+   const frame=new VideoFrame(state.canvas,{timestamp:i*40000,duration:40000});
+   try{encoder.encode(frame,{keyFrame:i%50===0})}finally{frame.close()}
+   if(encoder.encodeQueueSize>4)await encoder.flush();
+   progress(i+1,count);
+  }
+  await encoder.flush();check();mux.finalize();
+  return {name:(plan.shot?.title||plan.shot?.name||'Shot')+(trial?'-AI-test':'-AI'),
+   recorder:{mimeType:'video/mp4'},chunks:[target.buffer],note:'25 fps · AI Detail · Simulated weather and lighting.'};
+ }finally{
+  if(encoder&&encoder.state!=='closed')encoder.close();
+  cleanup(state);film?.end();leaveClean();
+  if(!viewer.isDestroyed()){
+   controller.enableCollisionDetection=collision;
+   camera.setView(prior);camera.frustum.fov=fov;
+  }
+  ready();
+ }
+}
+function installFilmExport(){
+ const launch=document.createElement('button');
+ launch.type='button';launch.className='secondary';launch.textContent='Render in AI';
+ recordButton.after(launch);
+ const dialog=document.createElement('dialog');
+ dialog.className='sim-recording-result';dialog.style.maxWidth='400px';
+ dialog.innerHTML=`<h2>Render in AI <small style="color:#9dd9ff">ALPHA</small></h2>
+  <div id="film-options">
+   <p id="film-date"></p>
+   <label>Weather<select id="film-weather"><option>Clear / sunny</option><option selected>Partly cloudy</option><option>Overcast</option><option>Rain</option><option>Snow</option><option>Fog</option></select></label>
+   <label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input type="checkbox" id="film-lights" checked> City lights after sunset</label>
+   <p>Local AI Detail · Simulated weather and window lights. Uses shot time and Auto night. Keep this tab open and visible.</p>
+  </div>
+  <progress hidden style="width:100%;accent-color:#83dc99"></progress>
+  <p role="status"></p><div class="sim-recording-actions"><button type="button" id="film-full">Render MP4</button>
+  <button type="button" class="secondary" id="film-test">Test 5 s</button>
+  <button type="button" class="secondary" id="film-close">Cancel</button></div>`;
+ document.body.append(dialog);
+ const meter=dialog.querySelector('progress'),info=dialog.querySelector('[role=status]');
+ const full=$('film-full'),test=$('film-test');
+ launch.onclick=()=>{
+  const api=bridge(),plan=api.plan();
+  if(!api.viewer()||!(plan.total>0)){api.status('Add two different waypoints and load 3D before rendering.');return}
+  $('film-date').textContent=plan.shot?.date?plan.shot.date+' · '+$('sim-sun-time-label').textContent+' · UTC offset '+$('sim-sun-utc').value:'No shot date · daylight only. Set Shot date for sun and night.';
+  info.textContent='1080p · 25 fps · '+(plan.total/api.telemetry().speed).toFixed(1)+' s · Silent MP4';
+  dialog.showModal();
+ };
+ function cancel(){
+  if(!filmJob){dialog.close();return}
+  filmJob.cancelled=true;filmJob.cancelFrame?.();info.textContent='Cancelling…';
+ }
+ $('film-close').onclick=cancel;
+ dialog.oncancel=e=>{e.preventDefault();cancel()};
+ for(const name of ['offset:sim-destroying','visibilitychange'])document.addEventListener(name,()=>{
+  if(filmJob&&(name!=='visibilitychange'||document.hidden))cancel();
+ });
+ async function start(trial){
+  if(filmJob)return;
+  const api=bridge(),plan=api.plan();
+  if(!api.viewer()||!(plan.total>0)){info.textContent='Load a shot with two waypoints first.';return}
+  filmJob={cancelled:false};
+  meter.hidden=false;meter.value=0;
+  full.hidden=test.hidden=$('film-options').hidden=true;
+  info.textContent='Preparing 3D detail… Keep this tab visible.';
+  try{
+   const output=await exportFilm(filmJob,api,plan,$('film-weather').selectedIndex,$('film-lights').checked,trial,(n,total)=>{
+    meter.max=total;meter.value=n;info.textContent='Rendering '+Math.floor(n*100/total)+'% · '+n+' / '+total+' frames';
+   });
+   if(output){dialog.close();showResult(output)}
+  }catch(error){info.textContent=error.message}
+  finally{
+   if(filmJob.cancelled)dialog.close();
+   filmJob=null;meter.hidden=true;full.hidden=test.hidden=$('film-options').hidden=false;
+  }
+ }
+ full.onclick=()=>start(false);test.onclick=()=>start(true);
+}
+if(bridge()?.beginFilm&&document.querySelector('.planner-studio'))installFilmExport();
 cleanButton.addEventListener('click',()=>{
  if(clean){leaveClean();return}
  enterClean();if(clean&&!bridge().isPlaying()&&bridge().plan().points.length>1)bridge().play();
@@ -227,7 +397,7 @@ function playbackShortcut(event){
  if(!event.repeat)playButton.click();
 }
 document.addEventListener('keydown',playbackShortcut);
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&clean){event.preventDefault();event.stopImmediatePropagation();if(session)finish();else leaveClean()}},true);
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&clean&&!filmJob){event.preventDefault();event.stopImmediatePropagation();if(session)finish();else leaveClean()}},true);
 document.addEventListener('offset:sim-stopped',()=>{if(session?.started)finish()});
 document.addEventListener('offset:sim-destroying',()=>{if(session){session.note='Preview closed. The video contains a partial shot.';finish()}leaveClean()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)finish('Recording paused because the page was hidden. The video contains a partial shot.')});
