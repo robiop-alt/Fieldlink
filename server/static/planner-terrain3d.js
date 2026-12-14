@@ -774,6 +774,10 @@ uniform vec3 cameraOffset;
 uniform vec3 anchorUp;
 uniform float rebuild;
 uniform float compareMode;
+uniform vec3 sceneFacade;
+uniform vec3 sceneFoliage;
+uniform vec3 sceneScale;
+uniform vec3 sceneGrade;
 uniform float autumn;
 uniform float winter;
 uniform vec3 lightRay;
@@ -825,7 +829,7 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
  if(vertical>.001 && green<.96){
   // Two perpendicular projections avoid stretching across corners.
   vec2 facade=vec2(abs(n.x)>abs(n.y)?p.y:p.x,p.z);
-  vec2 cell=facade/vec2(2.85,3.3);
+  vec2 cell=facade/sceneScale.xy;
   vec2 id=floor(cell),q=fract(cell)-.5;
   float seed=cineHash(id);
   float a=clamp(pixel*.34,.008,.19);
@@ -837,12 +841,13 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
   float curtain=smoothstep(.32,.34,seed)*smoothstep(.22,.26,q.y+seed*.42);
   vec3 glass=mix(base*.20+vec3(.045,.075,.10)*(1.-night),base*.78,seed*.38+curtain*.29);
   glass+=vec3(.07,.10,.13)*smoothstep(-.3,.3,q.y)*(1.-night);
-  if(cityLights>.5)glass+=night*step(.72,seed)*mix(vec3(1.,.66,.34),vec3(.88,.89,1.),step(.94,seed))*.94;
+  if(cityLights>.5)glass+=night*step(1.-sceneGrade.x,seed)*mix(vec3(1.,.66,.34),vec3(.88,.89,1.),step(.94,seed))*.94;
   vec2 brick=facade/vec2(.42,.17);
   brick.x+=.5*mod(floor(brick.y),2.);
   float grain=(cineHash(floor(brick))-.5)*(1.-smoothstep(.045,.19,pixel));
   float pier=smoothstep(.39,.46,abs(q.x));
   vec3 masonry=base*(1.+grain*.18-.16*smoothstep(.43,.49,abs(q.y))+.08*pier+.08*(bay-.5));
+  if(sceneFacade.x>=0.)masonry=mix(masonry,sceneFacade*(.17+dot(masonry,vec3(.42,.82,.16))),.52);
   vec3 finish=mix(masonry,base*.51,opening);
   finish=mix(finish,glass,pane*(1.-.73*bar));
   float sill=(1.-smoothstep(.012,.012+a,abs(q.y+.33)))*(1.-smoothstep(.26,.29,abs(q.x)));
@@ -852,13 +857,14 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
  if(trees>.005){
   // Layered crown, branch and leaf scales in a fixed oblique projection.
   vec2 b=vec2(p.x+.43*p.y,p.z+.69*p.y);
-  float crown=cineNoise(b*.41);
+  float crown=cineNoise(b*.41/sceneScale.z);
   float branch=cineNoise(b*1.61+crown*1.9);
   float leaf=cineNoise(b*6.7+branch*2.);
   float fleck=cineNoise(b*17.+leaf);
   float light=.46*crown+.31*branch+.23*mix(.5,leaf,1.-smoothstep(.09,.29,pixel));
   float shade=smoothstep(.19,.81,light);
   vec3 tint=mix(vec3(.22,.32,.19),vec3(.83,.95,.48),shade);
+  if(sceneFoliage.x>=0.)tint=mix(tint,sceneFoliage*(.58+1.86*shade),.65);
   tint=mix(tint,vec3(.98,.54,.18)*(.36+shade),autumn*smoothstep(.34,.73,crown));
   tint=mix(tint,vec3(.55,.52,.45)*(.5+shade),winter*.68);
   if(weather==4.)tint=mix(tint,vec3(1.32,1.36,1.41),smoothstep(.47,.74,light)*.8);
@@ -905,7 +911,7 @@ vec3 crownEdge(vec2 uv,vec3 color,vec3 ray,float range,mat3 basis){
   vec2 b=edge.xz+edge.y*vec2(.43,.69);
   vec2 coord=pos.xz+pos.y*vec2(.43,.69);
   float bulge=pow(cineNoise(b*.31),1.5);
-  float radius=.12+(i==0?4.1:2.1)*bulge+.53*cineNoise(b*1.6);
+  float radius=(.12+(i==0?4.1:2.1)*bulge+.53*cineNoise(b*1.6))*sceneScale.z;
   float rim=cineNoise(coord*5.)*.54+cineNoise(coord*13.)*.28;
   float alpha=smoothstep(-.12,.16,radius+rim-.46-length(pos-edge));
   if(alpha<.01)continue;
@@ -997,6 +1003,10 @@ void main(){
  rgb=mix(vec3(luma),rgb,.92);
  rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
  rgb+=vec3(.07,.012,-.068)*lookBias*(.25+.75*luma);
+ if(reconstruct){
+  rgb=(rgb-.38)*sceneGrade.z+.38;
+  rgb+=sceneGrade.y*vec3(.095,.016,-.085)*(.24+.76*luma);
+ }
  rgb*=1.-.16*dot(uv-.5,uv-.5);
  if(weather==3.||weather==4.){
   bool snow=weather==4.;
@@ -1031,9 +1041,26 @@ function syncCinematic(){
    }
    return anchor;
   }
+  const palette={},fallback=new C.Cartesian3(-1,-1,-1);
+  let lastProfile;
+  function paletteValue(name){
+   const profile=window.OFFSETSceneAnalysis?.active();
+   if(profile!==lastProfile||!palette.scale){
+    lastProfile=profile;
+    const color=hex=>hex?new C.Cartesian3(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)):fallback;
+    palette.facade=color(profile?.facade);palette.foliage=color(profile?.foliage);
+    palette.scale=new C.Cartesian3(profile?.bayM??2.85,profile?.floorM??3.3,profile?.crown??1);
+    palette.grade=new C.Cartesian3(profile?.lit??.28,profile?.warmth??0,profile?.contrast??1);
+   }
+   return palette[name];
+  }
   cinematicStage=scene.postProcessStages.add(new C.PostProcessStage({
    name:'offset_cinematic_alpha',fragmentShader:cinematicShader,
    uniforms:{
+    sceneFacade:()=>paletteValue('facade'),
+    sceneFoliage:()=>paletteValue('foliage'),
+    sceneScale:()=>paletteValue('scale'),
+    sceneGrade:()=>paletteValue('grade'),
     strength:()=>viewer.offsetFilm?1:Number($('cine-mix').value)/100,
     weather:()=>viewer.offsetFilm?.weather??-1,
     cityLights:()=>viewer.offsetFilm?.lights?1:0,
@@ -1495,7 +1522,7 @@ function syncTimeline(total){
  $('sim-time-total').textContent=clock(full);
  seek.setAttribute('aria-valuetext',clock(current)+' of '+clock(full));
 }
-function drawFlight(distance,plan=flightData()){
+function drawFlight(distance,plan=flightData(),poseOnly=false){
  const {shot:s,points,legs,total}=plan;
  if(!viewer||points.length<2||total<=0)return;
  let remaining=Math.min(Math.max(0,distance),total),index=0;
@@ -1514,6 +1541,7 @@ function drawFlight(distance,plan=flightData()){
   ?bearing(here,s.target):smoothSegment(headings,legs,index,t,smooth);
  const horizontalFov=Math.max(5,Math.min(150,smoothSegment(fovs,legs,index,t,smooth)));
  const tilt=smoothSegment(tilts,legs,index,t,smooth);
+ if(poseOnly)return {here,height:ground+h,heading,tilt,horizontalFov};
  if(!overview)cameraAt(here,ground+h,heading,tilt,horizontalFov);
  updateFlightMarker([here[0],here[1],ground+h],h,ground,heading,horizontalFov);
  setHud({waypoint:'WP '+(index+1)+' → '+(index+2),lens:lensLabel(s),fps:fpsLabel(s),
@@ -2073,6 +2101,7 @@ viewportObserver.observe($('shot-preview-terrain'));
 window.OFFSETPlannerPresentation={
  viewer:()=>enabled&&viewer&&!viewer.isDestroyed()?viewer:null,
  plan:flightData,status,play,stop,isPlaying:()=>playing,
+ scenePose:(plan,fraction)=>drawFlight(motionDistance(plan.total*fraction,plan.total),plan,true),
  telemetry(){
   const shot=core()?.getShot();
   return {camera:'Inspire 3 X9',lens:shot?.lens||'',format:window.OFFSETPlannerFraming.formatLabel(shot),
