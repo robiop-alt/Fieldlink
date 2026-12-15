@@ -12,7 +12,8 @@ panel.querySelector('.preview-actions').prepend(cleanButton,recordButton);
 const mapButton=document.createElement('button');
 mapButton.type='button';mapButton.className='secondary';mapButton.textContent='Record Map + Camera';
 mapButton.id='sim-record-map';mapButton.hidden=true;
-if(window.OFFSETRecordingMap)panel.querySelector('.preview-actions').prepend(mapButton);
+const mapRecordingAvailable=!!window.OFFSETRecordingMap;
+if(mapRecordingAvailable)panel.querySelector('.preview-actions').prepend(cleanButton,recordButton,mapButton);
 const back=document.createElement('button');
 back.type='button';back.className='secondary sim-clean-return';back.textContent='Show controls';
 back.setAttribute('aria-label','Return to the planner');
@@ -63,11 +64,13 @@ window.OFFSETPreviewRecording={mimeType,dimensions,filename,metadataLabel,frameS
 
 function ready(){
  const available=!!bridge()?.viewer();
- cleanButton.hidden=recordButton.hidden=!available;
+ cleanButton.hidden=!available;
+ recordButton.hidden=!available&&!mapRecordingAvailable;
  recordButton.disabled=!available||!mimeType()||!HTMLCanvasElement.prototype.captureStream;
- mapButton.hidden=!available||!window.OFFSETRecordingMap||$('sim-layout')?.value!=='split';
+ mapButton.hidden=!mapRecordingAvailable;
  mapButton.disabled=recordButton.disabled||!!session;
- recordButton.title=recordButton.disabled?'Video recording is unavailable in this browser. Clean view is still available.':'Record the shot from the first waypoint';
+ mapButton.title=!available?'Open the 3D preview to record.':recordButton.disabled?'Video recording is unavailable in this browser.':'Record the flight with a map showing the planned cordon';
+ recordButton.title=!available?'Open the 3D preview to record.':recordButton.disabled?'Video recording is unavailable in this browser. Clean view is still available.':'Record the shot from the first waypoint';
 }
 function enterClean(){
  if(clean)return;
@@ -410,7 +413,6 @@ cleanButton.addEventListener('click',()=>{
  enterClean();if(clean&&!bridge().isPlaying()&&bridge().plan().points.length>1)bridge().play();
 });recordButton.addEventListener('click',()=>record());
 mapButton.addEventListener('click',()=>record(true));
-$('sim-layout')?.addEventListener('change',ready);
 back.addEventListener('click',()=>{if(session)finish();else leaveClean()});
 back.addEventListener('focus',reveal);
 view.addEventListener('pointerup',reveal);
