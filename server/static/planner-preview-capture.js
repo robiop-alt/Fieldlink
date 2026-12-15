@@ -9,6 +9,11 @@ cleanButton.id='sim-clean';cleanButton.setAttribute('aria-pressed','false');
 const recordButton=document.createElement('button');
 recordButton.type='button';recordButton.className='secondary';recordButton.textContent='Record shot';recordButton.id='sim-record';
 panel.querySelector('.preview-actions').prepend(cleanButton,recordButton);
+const mapButton=document.createElement('button');
+mapButton.type='button';mapButton.className='secondary';mapButton.textContent='Record Map + Camera';
+mapButton.id='sim-record-map';mapButton.hidden=true;
+const mapRecordingAvailable=!!window.OFFSETRecordingMap;
+if(mapRecordingAvailable)panel.querySelector('.preview-actions').prepend(cleanButton,recordButton,mapButton);
 const back=document.createElement('button');
 back.type='button';back.className='secondary sim-clean-return';back.textContent='Show controls';
 back.setAttribute('aria-label','Return to the planner');
@@ -51,17 +56,21 @@ function fitRecordingView(){
  view.style.setProperty('--record-height',height+'px');
  bridge()?.resize();
 }
-function filename(name,type){
- return (String(name||'Shot').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').trim().slice(0,100)||'Shot')+'-preview.'+(type.includes('mp4')?'mp4':'webm');
+function filename(name,type,withMap=false){
+ return (String(name||'Shot').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').trim().slice(0,100)||'Shot')+(withMap?'-map-camera.':'-preview.')+(type.includes('mp4')?'mp4':'webm');
 }
 // Export the pure format helpers for browser-independent regression tests.
 window.OFFSETPreviewRecording={mimeType,dimensions,filename,metadataLabel,frameSize};
 
 function ready(){
  const available=!!bridge()?.viewer();
- cleanButton.hidden=recordButton.hidden=!available;
+ cleanButton.hidden=!available;
+ recordButton.hidden=!available&&!mapRecordingAvailable;
  recordButton.disabled=!available||!mimeType()||!HTMLCanvasElement.prototype.captureStream;
- recordButton.title=recordButton.disabled?'Video recording is unavailable in this browser. Clean view is still available.':'Record the shot from the first waypoint';
+ mapButton.hidden=!mapRecordingAvailable;
+ mapButton.disabled=recordButton.disabled||!!session;
+ mapButton.title=!available?'Open the 3D preview to record.':recordButton.disabled?'Video recording is unavailable in this browser.':'Record the flight with a map showing the planned cordon';
+ recordButton.title=!available?'Open the 3D preview to record.':recordButton.disabled?'Video recording is unavailable in this browser. Clean view is still available.':'Record the shot from the first waypoint';
 }
 function enterClean(){
  if(clean)return;
@@ -91,32 +100,69 @@ function credits(viewer){
  container?.querySelectorAll('img').forEach(img=>text.push(img.alt||img.title||''));
  return [...new Set(text.join(' ').replace(/\s+/g,' ').trim().split(/\s*•\s*/))].filter(Boolean).join(' · ');
 }
+function copyWebGLFrame(src){
+ const gl=src.getContext('webgl2')||src.getContext('webgl');
+ if(!gl||gl.isContextLost())throw Error('3D graphics context unavailable. Reload the preview.');
+ const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+ if(!w||!h)throw Error('3D preview has no image yet.');
+ const pixels=new Uint8Array(w*h*4);
+ const target=gl.READ_FRAMEBUFFER===undefined?gl.FRAMEBUFFER:gl.READ_FRAMEBUFFER;
+ const binding=gl.READ_FRAMEBUFFER_BINDING===undefined?gl.FRAMEBUFFER_BINDING:gl.READ_FRAMEBUFFER_BINDING;
+ const previous=gl.getParameter(binding);
+ try{
+  gl.bindFramebuffer(target,null);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+ }finally{gl.bindFramebuffer(target,previous)}
+ const copy=document.createElement('canvas');copy.width=w;copy.height=h;
+ const ctx=copy.getContext('2d'),image=ctx.createImageData(w,h),stride=w*4;
+ // WebGL starts at the lower left; ImageData starts at the upper left.
+ for(let row=0;row<h;row++)image.data.set(pixels.subarray((h-row-1)*stride,(h-row)*stride),row*stride);
+ ctx.putImageData(image,0,0);
+ return copy;
+}
 function drawFrame(state){
  const {canvas,ctx,source,viewer}=state;
- const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+ const mapWidth=state.map?960:0, cameraWidth=canvas.width-mapWidth;
+ const scale=Math.min(cameraWidth/source.width,canvas.height/source.height);
  const width=source.width*scale,height=source.height*scale;
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
- const box={x:(canvas.width-width)/2,y:(canvas.height-height)/2,width,height};
- ctx.drawImage(source,box.x,box.y,width,height);
+ const box={x:mapWidth+(cameraWidth-width)/2,y:(canvas.height-height)/2,width,height};
+ try{ctx.drawImage(state.readback?copyWebGLFrame(source):source,box.x,box.y,width,height)}
+ catch(error){
+  if(!state.map||state.readback)throw error;
+  state.readback=true;
+  ctx.drawImage(copyWebGLFrame(source),box.x,box.y,width,height);
+ }
  state.reference?.draw(ctx,box);
  if(state.framing)window.OFFSETPlannerFraming.draw(ctx,box,state.framing,state.framing.record,2);
  // Small camera metadata is burned into the video, independent of the UI HUD.
  const label=metadataLabel(bridge()?.telemetry?.());
  ctx.font='18px sans-serif';
- const labelWidth=Math.min(canvas.width-36,ctx.measureText(label).width+20);
- ctx.fillStyle='rgba(0,0,0,.42)';ctx.fillRect(18,16,labelWidth,30);
- ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,28,37,canvas.width-56);
+ const labelWidth=Math.min(cameraWidth-36,ctx.measureText(label).width+20);
+ ctx.fillStyle='rgba(0,0,0,.42)';ctx.fillRect(mapWidth+18,16,labelWidth,30);
+ ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,mapWidth+28,37,cameraWidth-56);
+ if(state.map){
+  const pose=state.poseAt(Number(seek.value||0)/1000);
+  state.map.draw(ctx,0,72,pose);
+  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';ctx.fillText(state.name,22,45,910);
+  const radius=Math.round(Math.max(0,pose.agl));
+  ctx.font='600 22px sans-serif';ctx.fillStyle='#ff9b38';
+  ctx.fillText('1:1 cordon estimate · Radius '+radius+' m · Diameter '+Math.round(2*Math.max(0,pose.agl))+' m',22,1063,920);
+  ctx.font='23px sans-serif';ctx.fillStyle='#fff';
+  ctx.fillText('Orange shading · Planned area along the whole route',mapWidth+28,canvas.height-102,900);
+  ctx.fillText('Green line · Flight path     Red markers · Road marshals',mapWidth+28,canvas.height-70,900);
+ }
  // Credits are DOM in Cesium, so explicitly include them in the saved video.
  const attribution=credits(viewer)||'Cesium · Terrain: Re:Earth / Mapterhorn';
  const size=Math.max(11,Math.round(canvas.width/110));ctx.font=size+'px sans-serif';
  const lines=[];let line='';
  for(const word of attribution.split(' ')){
-  if(line&&ctx.measureText(line+' '+word).width>canvas.width-20){lines.push(line);line=word}else line+=(line?' ':'')+word;
+  if(line&&ctx.measureText(line+' '+word).width>cameraWidth-20){lines.push(line);line=word}else line+=(line?' ':'')+word;
  }
  if(line)lines.push(line);
  const lineHeight=size+4,top=canvas.height-lines.length*lineHeight-8;
- ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(0,top-4,canvas.width,canvas.height-top+4);
- ctx.fillStyle='#fff';lines.forEach((text,i)=>ctx.fillText(text,10,top+size+i*lineHeight));
+ ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(mapWidth,top-4,cameraWidth,canvas.height-top+4);
+ ctx.fillStyle='#fff';lines.forEach((text,i)=>ctx.fillText(text,mapWidth+10,top+size+i*lineHeight));
 }
 function cleanup(state){
  clearTimeout(state.timer);state.removeRender?.();state.removeRender=null;
@@ -133,7 +179,7 @@ function showResult(state){
  if(lastURL)URL.revokeObjectURL(lastURL);
  const type=state.recorder.mimeType||state.type,blob=new Blob(state.chunks,{type});
  if(!blob.size){message.textContent='No video was captured. Try recording again.';video.hidden=true;actions.hidden=true;actions.append(close);result.append(close);result.showModal();return}
- const file=new File([blob],filename(state.name,type),{type});
+ const file=new File([blob],filename(state.name,type,!!state.map),{type});
  lastURL=URL.createObjectURL(blob);video.hidden=false;video.src=lastURL;actions.hidden=false;actions.append(close);
  save.href=lastURL;save.download=file.name;save.target='_blank';save.rel='noopener';
  share.hidden=!navigator.canShare?.({files:[file]});
@@ -141,7 +187,7 @@ function showResult(state){
  message.textContent=(state.note?state.note+' ':'')+'Video ready. On iPad, use Save / Share video → Save to Files. 16:9 · 1920 × 1080 · Recording has no audio.';
  result.showModal();
 }
-async function record(){
+async function record(withMap=false){
  const api=bridge(),viewer=api?.viewer(),type=mimeType();
  if(session||!viewer||!type)return;
  const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
@@ -152,6 +198,13 @@ async function record(){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(session!==state)return;
   fitRecordingView();api.prepare();
+  if(withMap){
+   state.poseAt=fraction=>api.scenePose(plan,fraction);
+   api.status('Preparing route and map for video…');
+   state.map=await window.OFFSETRecordingMap.prepare(plan,state.poseAt);
+   if(session!==state)return;
+   state.readback=viewer.scene.globe?.show===false;
+  }
   state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
   state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
   state.stream=state.canvas.captureStream(30);
@@ -177,7 +230,7 @@ async function record(){
     api.status('Recording unavailable: '+error.message);
    }
   });
-  back.textContent='Stop recording';recordButton.disabled=true;
+  back.textContent='Stop recording';recordButton.disabled=mapButton.disabled=true;
   state.timer=setTimeout(()=>{if(!state.started){cleanup(state);session=null;leaveClean();ready();api.status('No 3D frames were available to record. Try again.')}},10000);
  }catch(error){cleanup(state);session=null;leaveClean();ready();api.status('Recording unavailable: '+error.message)}
 }
@@ -358,7 +411,8 @@ if(bridge()?.beginFilm&&document.querySelector('.planner-studio'))installFilmExp
 cleanButton.addEventListener('click',()=>{
  if(clean){leaveClean();return}
  enterClean();if(clean&&!bridge().isPlaying()&&bridge().plan().points.length>1)bridge().play();
-});recordButton.addEventListener('click',record);
+});recordButton.addEventListener('click',()=>record());
+mapButton.addEventListener('click',()=>record(true));
 back.addEventListener('click',()=>{if(session)finish();else leaveClean()});
 back.addEventListener('focus',reveal);
 view.addEventListener('pointerup',reveal);
