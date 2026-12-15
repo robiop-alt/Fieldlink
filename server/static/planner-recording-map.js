@@ -84,8 +84,8 @@ async function prepare(plan,poseAt){
  ctx.fillStyle='#fff';ctx.fillText(hasTiles?'© OpenStreetMap contributors':'Route diagram · basemap unavailable',size-23,size-21);
  ctx.textAlign='left';
  return {
-  draw(ctx,x,y,pose){
-   ctx.save();ctx.translate(x,y);ctx.drawImage(canvas,0,0);
+  draw(ctx,x,y,pose,width=size){
+   ctx.save();ctx.translate(x,y);ctx.scale(width/size,width/size);ctx.drawImage(canvas,0,0);
    const p=project(pose.here,origin),[px,py]=at(p),r=Math.max(0,pose.agl)*p.perMeter*scale;
    ctx.beginPath();ctx.arc(px,py,r,0,2*Math.PI);
    ctx.fillStyle='rgba(255,151,50,.14)';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=4;ctx.stroke();
