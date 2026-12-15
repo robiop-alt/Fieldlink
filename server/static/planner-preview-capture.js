@@ -97,6 +97,26 @@ function credits(viewer){
  container?.querySelectorAll('img').forEach(img=>text.push(img.alt||img.title||''));
  return [...new Set(text.join(' ').replace(/\s+/g,' ').trim().split(/\s*•\s*/))].filter(Boolean).join(' · ');
 }
+function copyWebGLFrame(src){
+ const gl=src.getContext('webgl2')||src.getContext('webgl');
+ if(!gl||gl.isContextLost())throw Error('3D graphics context unavailable. Reload the preview.');
+ const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+ if(!w||!h)throw Error('3D preview has no image yet.');
+ const pixels=new Uint8Array(w*h*4);
+ const target=gl.READ_FRAMEBUFFER===undefined?gl.FRAMEBUFFER:gl.READ_FRAMEBUFFER;
+ const binding=gl.READ_FRAMEBUFFER_BINDING===undefined?gl.FRAMEBUFFER_BINDING:gl.READ_FRAMEBUFFER_BINDING;
+ const previous=gl.getParameter(binding);
+ try{
+  gl.bindFramebuffer(target,null);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+ }finally{gl.bindFramebuffer(target,previous)}
+ const copy=document.createElement('canvas');copy.width=w;copy.height=h;
+ const ctx=copy.getContext('2d'),image=ctx.createImageData(w,h),stride=w*4;
+ // WebGL starts at the lower left; ImageData starts at the upper left.
+ for(let row=0;row<h;row++)image.data.set(pixels.subarray((h-row-1)*stride,(h-row)*stride),row*stride);
+ ctx.putImageData(image,0,0);
+ return copy;
+}
 function drawFrame(state){
  const {canvas,ctx,source,viewer}=state;
  const mapWidth=state.map?960:0, cameraWidth=canvas.width-mapWidth;
@@ -104,11 +124,11 @@ function drawFrame(state){
  const width=source.width*scale,height=source.height*scale;
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
  const box={x:mapWidth+(cameraWidth-width)/2,y:(canvas.height-height)/2,width,height};
- try{ctx.drawImage(state.readback?window.OFFSETSceneAnalysis.googleSnapshot(source):source,box.x,box.y,width,height)}
+ try{ctx.drawImage(state.readback?copyWebGLFrame(source):source,box.x,box.y,width,height)}
  catch(error){
-  if(!state.map||state.readback||!window.OFFSETSceneAnalysis?.googleSnapshot)throw error;
+  if(!state.map||state.readback)throw error;
   state.readback=true;
-  ctx.drawImage(window.OFFSETSceneAnalysis.googleSnapshot(source),box.x,box.y,width,height);
+  ctx.drawImage(copyWebGLFrame(source),box.x,box.y,width,height);
  }
  state.reference?.draw(ctx,box);
  if(state.framing)window.OFFSETPlannerFraming.draw(ctx,box,state.framing,state.framing.record,2);
@@ -180,7 +200,7 @@ async function record(withMap=false){
    api.status('Preparing route and map for video…');
    state.map=await window.OFFSETRecordingMap.prepare(plan,state.poseAt);
    if(session!==state)return;
-   state.readback=viewer.scene.globe?.show===false&&!!window.OFFSETSceneAnalysis?.googleSnapshot;
+   state.readback=viewer.scene.globe?.show===false;
   }
   state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
   state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
