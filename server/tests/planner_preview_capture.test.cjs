@@ -18,7 +18,7 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
  const actions=new Element(),panel=new Element(),view=new Element(),controls=new Element(),seek=new Element();
  const elements={'shot-preview-view':view,'shot-simulator-controls':controls,'sim-seek':seek};
  controls.append(seek);
- if(withMap){elements['sim-layout']=new Element();elements['sim-layout'].value='split'}
+ if(withMap){elements['sim-layout']=new Element();elements['sim-layout'].value='camera'}
  const ctx={fillRect(){},drawImage(){},fillText(text){texts.push(text)},measureText(text){return {width:text.length*7}}};
  class Canvas extends Element{
   constructor(){super('canvas');this.width=1536;this.height=1000}
