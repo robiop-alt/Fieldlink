@@ -151,7 +151,9 @@ function drawFrame(state){
  if(state.map){
   const pose=state.poseAt(Number(seek.value||0)/1000);
   state.map.draw(ctx,0,(canvas.height-mapWidth)/2,pose,mapWidth);
-  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';ctx.fillText(state.name,hasLogo?350:22,45,mapWidth-(hasLogo?372:44));
+  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';
+  const heading=[state.projectName,state.name].filter(Boolean).join(' · ');
+  ctx.fillText(heading,22,hasLogo?108:56,mapWidth-44);
   const radius=Math.round(Math.max(0,pose.agl));
   ctx.font='600 22px sans-serif';ctx.fillStyle='#ff9b38';
   ctx.fillText('1:1 cordon estimate · Radius '+radius+' m · Diameter '+Math.round(2*Math.max(0,pose.agl))+' m',22,1063,mapWidth-44);
@@ -208,7 +210,7 @@ async function record(withMap=false){
  const api=bridge(),viewer=api?.viewer(),type=mimeType();
  if(session||!viewer||!type)return;
  const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
- const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
+ const state={viewer,source:viewer.scene.canvas,type,projectName:window.OFFSETPlanner?.getPlanName?.(),name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
   api.prepare();state.reference=window.OFFSETPlannerReference?.beginRecording();session=state;panel.classList.add('sim-recording');enterClean();
