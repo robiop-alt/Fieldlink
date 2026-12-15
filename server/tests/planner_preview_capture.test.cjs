@@ -66,6 +66,7 @@ test('MP4 is preferred and unsupported capture is disabled',()=>{
 test('output is exactly 16:9 at 1080p on every display and preserves Norwegian filenames',()=>{
  const {helpers}=setup();const [w,h]=helpers.dimensions(2732,2048);
  assert.ok(w<=1920&&h<=1080);assert.equal(w%2,0);assert.equal(h%2,0);assert.equal(w/h,16/9);for(const [sw,sh] of [[390,844],[1920,1080],[3440,1440],[1536,1000]])assert.deepEqual(Array.from(helpers.dimensions(sw,sh)),[1920,1080]);
+ assert.equal(helpers.filename('Liftoff','video/mp4',true,'Døden på Oslo S',new Date(2026,11,15)),'DPOS_Liftoff_2026-12-15.mp4');
  assert.equal(helpers.filename('Grønne/Fingre','video/mp4'),'Grønne-Fingre-preview.mp4');
 });
 test('clean view starts playback and restores planning controls on return',()=>{
@@ -193,6 +194,6 @@ test('Map + Camera shares the shot recording flow and prints the current cordon 
  assert.ok(app.texts.some(text=>text.includes('Radius 40 m · Diameter 80 m')));
  app.events.get('offset:sim-stopped')();
  assert.match(app.nodes.find(n=>n.tag==='video').poster,/^data:image\/jpeg/);
- assert.equal(app.nodes.find(n=>n.tag==='a').download,'Grønne Fingre-map-camera.mp4');
+ assert.equal(app.nodes.find(n=>n.tag==='a').download,app.helpers.filename('Grønne Fingre','video/mp4',true,'Oslo'));
  assert.equal(app.counts().trackStops,1);
 });
