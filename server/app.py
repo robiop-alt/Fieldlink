@@ -234,6 +234,78 @@ class AdminLogin(BaseModel):
     username: str
     password: str
 
+
+STUDIO_GUEST = 'gjest'
+STUDIO_GUEST_COOKIE = 'offset_studio_guest'
+STUDIO_SESSION_SECONDS = 7 * 24 * 3600
+
+def studio_guest_credentials():
+    encoded = os.getenv('OFFSET_STUDIO_GUEST_PASSWORD_HASH', '')
+    if SECRET == 'development-only-change-me':
+        return None
+    try:
+        salt, digest = (bytes.fromhex(part) for part in encoded.split(':'))
+    except ValueError:
+        return None
+    return (salt, digest) if len(salt) == 16 and len(digest) == 32 else None
+
+def studio_guest_signature(expires, digest):
+    payload = f'offset-studio-guest:{STUDIO_GUEST}:{expires}:{digest.hex()}'
+    return hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+def studio_guest_valid(request):
+    credentials = studio_guest_credentials()
+    if not credentials:
+        return False
+    try:
+        expires, signature = request.cookies.get(STUDIO_GUEST_COOKIE, '').split(':')
+        return int(expires) > time.time() and hmac.compare_digest(
+            signature.encode(), studio_guest_signature(expires, credentials[1]).encode())
+    except ValueError:
+        return False
+
+def require_studio(key, request):
+    if studio_guest_valid(request):
+        if request.method not in ('GET', 'HEAD', 'OPTIONS') and not same_origin(request):
+            raise HTTPException(403, 'Invalid request origin')
+        return STUDIO_GUEST
+    require_admin(key, request)
+    return ''
+
+@app.post('/api/studio/login')
+def studio_guest_login(body: AdminLogin, request: Request, response: Response):
+    if not same_origin(request):
+        raise HTTPException(403, 'Invalid request origin')
+    credentials = studio_guest_credentials()
+    if not credentials:
+        raise HTTPException(503, 'Studio guest login is not configured')
+    check_login_limit('studio-guest')
+    salt, digest = credentials
+    submitted = hashlib.scrypt(body.password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    valid_user = hmac.compare_digest(body.username.encode(), STUDIO_GUEST.encode())
+    if not (hmac.compare_digest(submitted, digest) and valid_user):
+        raise HTTPException(401, 'Invalid username or password')
+    with LOGIN_LOCK:
+        LOGIN_ATTEMPTS.pop('studio-guest', None)
+    expires = str(int(time.time()) + STUDIO_SESSION_SECONDS)
+    signature = studio_guest_signature(expires, digest)
+    response.delete_cookie('offset_admin', path='/', secure=True, httponly=True, samesite='strict')
+    response.set_cookie(STUDIO_GUEST_COOKIE, f'{expires}:{signature}', max_age=STUDIO_SESSION_SECONDS,
+                        httponly=True, secure=True, samesite='strict', path='/')
+    return {'ok': True}
+
+@app.post('/api/studio/logout')
+def studio_guest_logout(request: Request, response: Response):
+    if not same_origin(request):
+        raise HTTPException(403, 'Invalid request origin')
+    response.delete_cookie(STUDIO_GUEST_COOKIE, path='/', secure=True, httponly=True, samesite='strict')
+    return {'ok': True}
+
+@app.get('/api/studio/me')
+def studio_me(request: Request):
+    owner = require_studio('', request)
+    return {'guest': bool(owner), 'guestPlans': not owner and bool(studio_guest_credentials())}
+
 @app.post('/api/admin/login')
 def admin_login(body:AdminLogin,request:Request,response:Response):
     if not ADMIN_USER or not ADMIN_PASSWORD or SECRET=='development-only-change-me':
@@ -248,6 +320,7 @@ def admin_login(body:AdminLogin,request:Request,response:Response):
     expiry=int(time.time())+7*24*3600
     payload=f'{ADMIN_USER}:{expiry}'
     sig=hmac.new(SECRET.encode(),payload.encode(),hashlib.sha256).hexdigest()
+    response.delete_cookie(STUDIO_GUEST_COOKIE,path='/',secure=True,httponly=True,samesite='strict')
     response.set_cookie('offset_admin',f'{payload}:{sig}',max_age=7*24*3600,
                         httponly=True,secure=True,samesite='strict',path='/')
     return {'ok':True,'username':ADMIN_USER}
@@ -372,10 +445,13 @@ def ensure_planner_schema():
         c.execute("""CREATE TABLE IF NOT EXISTS drone_plans (
             id TEXT PRIMARY KEY, name TEXT NOT NULL,
             data_json TEXT NOT NULL, updated INTEGER NOT NULL)""")
+        if not any(row['name']=='owner' for row in c.execute('PRAGMA table_info(drone_plans)')):
+            c.execute("ALTER TABLE drone_plans ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
 ensure_planner_schema()
 
 class DronePlanCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    for_guest: bool = False
 
 class DronePlanSave(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -420,7 +496,7 @@ def planner_document(row):
             'marshals':[] if shots else contents.get('marshals',[]),
             'center':contents.get('center'),
             'zoom':contents.get('zoom'),
-            'updated':row['updated']}
+            'updated':row['updated'],'guestPlan':bool(row['owner'])}
 
 # PRIVATE PREVIEW ONLY: the Cesium ion token is shared exclusively with
 # authenticated OFFSET planner admins. Before any public release, remove this
@@ -437,10 +513,11 @@ class PlannerCesiumTokenSave(BaseModel):
 
 @app.get('/api/admin/planner/cesium-token')
 def get_planner_cesium_token(request:Request):
-    require_admin('',request)
+    owner = require_studio('', request)
+    setting = 'cesium_ion_token_guest' if owner else 'cesium_ion_token'
     with db() as c:
         c.execute('CREATE TABLE IF NOT EXISTS planner_private_settings (name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL)')
-        row=c.execute('SELECT encrypted_value FROM planner_private_settings WHERE name=?',('cesium_ion_token',)).fetchone()
+        row=c.execute('SELECT encrypted_value FROM planner_private_settings WHERE name=?',(setting,)).fetchone()
     token=''
     if row:
         try: token=planner_token_cipher().decrypt(row['encrypted_value'].encode()).decode()
@@ -450,10 +527,8 @@ def get_planner_cesium_token(request:Request):
 
 @app.put('/api/admin/planner/cesium-token')
 def save_planner_cesium_token(body:PlannerCesiumTokenSave,request:Request):
-    require_admin('',request)
-    # Explicitly restrict to the current authenticated admin and same origin.
-    if not admin_cookie_valid(request) or not same_origin(request):
-        raise HTTPException(403,'Admin login required')
+    owner = require_studio('', request)
+    setting = 'cesium_ion_token_guest' if owner else 'cesium_ion_token'
     token=body.token.strip()
     if not token or any(ch.isspace() for ch in token):
         raise HTTPException(422,'Invalid token')
@@ -461,12 +536,18 @@ def save_planner_cesium_token(body:PlannerCesiumTokenSave,request:Request):
     with db() as c:
         c.execute('CREATE TABLE IF NOT EXISTS planner_private_settings (name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL)')
         c.execute('INSERT OR REPLACE INTO planner_private_settings (name,encrypted_value) VALUES (?,?)',
-                  ('cesium_ion_token',encoded))
+                  (setting,encoded))
     return JSONResponse({'configured':True},headers={'Cache-Control':'no-store'})
+
+@app.get('/planner/studio/login', include_in_schema=False)
+def studio_login_page():
+    return FileResponse('static/planner-studio-login.html', media_type='text/html',
+                        headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'})
 
 @app.get('/planner/studio', include_in_schema=False)
 def planner_studio_page(request: Request):
-    require_admin('', request)
+    if not (studio_guest_valid(request) or admin_cookie_valid(request)):
+        return RedirectResponse('/planner/studio/login', status_code=303)
     return FileResponse('static/planner-studio.html', media_type='text/html',
                         headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'})
 
@@ -509,9 +590,9 @@ def selected_pdf_plan(plan, selection):
 @app.get('/api/admin/planner/{plan_id}/pdf')
 def export_drone_plan_pdf(plan_id: str, request: Request,
                           x_admin_key: str = Header(default=''), shots: str | None = None):
-    require_admin(x_admin_key, request)
+    owner = require_studio(x_admin_key, request)
     with db() as c:
-        row=c.execute('SELECT * FROM drone_plans WHERE id=?',(plan_id,)).fetchone()
+        row=c.execute('SELECT * FROM drone_plans WHERE id=? AND (?=\'\' OR owner=?)',(plan_id,owner,owner)).fetchone()
     if not row:
         raise HTTPException(404, 'Planner project not found')
     plan=selected_pdf_plan(planner_document(row),shots)
@@ -536,7 +617,7 @@ class PlannerElevationRequest(BaseModel):
 def planner_3d_buildings(request: Request, lat: float, lon: float, radius: int = 500,
                          x_admin_key: str = Header(default='')):
     """Same-origin OSM building geometry for the storyboard 3D preview."""
-    require_admin(x_admin_key, request)
+    require_studio(x_admin_key, request)
     try:
         from planner_buildings import buildings_near
         data = buildings_near(lat, lon, radius)
@@ -552,7 +633,7 @@ def planner_3d_buildings(request: Request, lat: float, lon: float, radius: int =
 def planner_route_elevation(body: PlannerElevationRequest, request: Request,
                             x_admin_key: str = Header(default='')):
     """Sample 90-metre terrain heights. A reference, not obstacle clearance data."""
-    require_admin(x_admin_key, request)
+    require_studio(x_admin_key, request)
     for p in body.points:
         if (len(p)!=2 or
             not all(isinstance(v,(int,float)) and __import__('math').isfinite(v) for v in p) or
@@ -587,7 +668,7 @@ def planner_route_elevation(body: PlannerElevationRequest, request: Request,
 @app.get('/api/admin/planner/population')
 def planner_population(request: Request, south: float, west: float, north: float, east: float,
                        x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key, request)
+    require_studio(x_admin_key, request)
     try:
         from population_ssb import features_in_bbox
         result = features_in_bbox((south, west, north, east))
@@ -601,7 +682,7 @@ def planner_population(request: Request, south: float, west: float, north: float
 @app.get('/api/admin/planner/zones')
 def planner_drone_geozones(request: Request, south: float, west: float, north: float, east: float,
                           x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key, request)
+    require_studio(x_admin_key, request)
     if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
         raise HTTPException(422, 'Invalid geographic bounds')
     if north - south > 8 or east - west > 12:
@@ -615,26 +696,30 @@ def planner_drone_geozones(request: Request, south: float, west: float, north: f
 
 @app.get('/api/admin/planner')
 def list_drone_plans(request: Request, x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key,request)
+    owner = require_studio(x_admin_key, request)
     with db() as c:
-        rows=c.execute('SELECT * FROM drone_plans ORDER BY updated DESC').fetchall()
+        rows=c.execute('SELECT * FROM drone_plans WHERE (?=\'\' OR owner=?) ORDER BY updated DESC',(owner,owner)).fetchall()
     return {'plans':[planner_document(row) for row in rows]}
 
 @app.post('/api/admin/planner')
 def create_drone_plan(body: DronePlanCreate, request: Request, x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key,request)
+    owner = require_studio(x_admin_key, request)
     import json
     plan_id=uuid.uuid4().hex
     updated=int(time.time())
+    if body.for_guest:
+        if not studio_guest_credentials():
+            raise HTTPException(400, 'Studio guest is not configured')
+        owner = STUDIO_GUEST
     contents={'shots':[], 'marshals':[], 'center':None, 'zoom':None}
     with db() as c:
-        c.execute('INSERT INTO drone_plans(id,name,data_json,updated) VALUES(?,?,?,?)',
-                  (plan_id,body.name.strip(),json.dumps(contents),updated))
-    return {'id':plan_id,'name':body.name.strip(),'shots':[],'marshals':[],'updated':updated}
+        c.execute('INSERT INTO drone_plans(id,name,data_json,updated,owner) VALUES(?,?,?,?,?)',
+                  (plan_id,body.name.strip(),json.dumps(contents),updated,owner))
+    return {'id':plan_id,'name':body.name.strip(),'shots':[],'marshals':[],'updated':updated,'guestPlan':bool(owner)}
 
 @app.put('/api/admin/planner/{plan_id}')
 def save_drone_plan(plan_id: str, body: DronePlanSave, request: Request, x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key,request)
+    owner = require_studio(x_admin_key, request)
     import json
     # Refuse malformed paths before storing them; this is a storyboard, not an autopilot command.
     for shot in body.shots:
@@ -682,16 +767,16 @@ def save_drone_plan(plan_id: str, body: DronePlanSave, request: Request, x_admin
     if len(payload)>1_000_000: raise HTTPException(413,'Plan is too large')
     updated=int(time.time())
     with db() as c:
-        cursor=c.execute('UPDATE drone_plans SET name=?,data_json=?,updated=? WHERE id=?',
-                         (body.name.strip(),payload,updated,plan_id))
+        cursor=c.execute('UPDATE drone_plans SET name=?,data_json=?,updated=? WHERE id=? AND (?=\'\' OR owner=?)',
+                         (body.name.strip(),payload,updated,plan_id,owner,owner))
         if not cursor.rowcount: raise HTTPException(404,'Plan not found')
     return {'ok':True,'updated':updated}
 
 @app.delete('/api/admin/planner/{plan_id}')
 def delete_drone_plan(plan_id: str, request: Request, x_admin_key: str = Header(default='')):
-    require_admin(x_admin_key,request)
+    owner = require_studio(x_admin_key, request)
     with db() as c:
-        cursor=c.execute('DELETE FROM drone_plans WHERE id=?',(plan_id,))
+        cursor=c.execute('DELETE FROM drone_plans WHERE id=? AND (?=\'\' OR owner=?)',(plan_id,owner,owner))
         if not cursor.rowcount: raise HTTPException(404,'Plan not found')
     return {'ok':True}
 

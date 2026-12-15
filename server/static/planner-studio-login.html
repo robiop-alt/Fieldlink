@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · OFFSET Drone Studio</title><link rel="stylesheet" href="/static/style.css">
+<style>
+body{margin:0;background:#101e1b;color:#e4f0e8;font:16px system-ui;display:grid;min-height:100dvh;place-items:center}
+main{box-sizing:border-box;width:min(420px,calc(100% - 32px));padding:26px;border:1px solid #426052;border-radius:14px;background:#172823}
+img{width:100%;height:auto}label{display:block;margin:14px 0}input,button{display:block;box-sizing:border-box;width:100%;padding:10px;border-radius:7px;font:inherit}
+input{margin-top:5px;border:1px solid #66877a;color:inherit;background:#101a16}button{background:#8ddba5;color:#102217;border:0;font-weight:700}a{color:#ade7bb}
+</style></head><body>
+<main><img src="/static/offset-drone-studio-beta.svg" alt="OFFSET Drone Studio Beta"><h1>Sign in</h1>
+<form id="sign-in">
+<label>Username<input name="username" autocomplete="username" required maxlength="120"></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+<button type="submit">Sign in to Drone Studio</button>
+<p role="status" id="status"></p></form><a href="/">Admin sign-in</a></main>
+<script>
+const form=document.querySelector('#sign-in'),statusLine=document.querySelector('#status'),button=form.querySelector('button');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();button.disabled=true;statusLine.textContent='Signing in…';
+ try{
+  const response=await fetch('/api/studio/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+  if(!response.ok){const error=await response.json();throw new Error(typeof error.detail==='string'?error.detail:'Sign-in failed.')}
+  location.replace('/planner/studio');
+ }catch(error){statusLine.textContent=error.message;button.disabled=false;}
+});
+</script></body></html>
