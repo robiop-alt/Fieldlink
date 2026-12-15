@@ -66,11 +66,11 @@ function renderProjects(){
  $('projects-summary').textContent=allProjects.length+' projects · '+totals.clips+' clips · '+formatBytes(totals.bytes)+' stored';
  const list=rows.map(p=>`<li class="project-compact-row">
    <a class="project-compact-name" href="/r/${encodeURIComponent(p.slug)}" target="_blank" rel="noopener" title="${esc(p.name)}" aria-label="Review ${esc(p.name)}">${esc(p.name)}</a>
-   <span class="project-compact-meta">${Number(p.clips||0)} clips · ${formatBytes(Number(p.storage_bytes||0))}</span>
+   <span class="project-compact-meta">${Number(p.clips||0)} clips · ${formatBytes(Number(p.storage_bytes||0))} · ${Number(p.last_uploaded_at)>0?'<span data-uploaded-at="'+Number(p.last_uploaded_at)+'">'+(window.OffsetUploadTime?.format(p.last_uploaded_at)||'Uploaded')+'</span>':'No uploads yet'}</span>
    <div class="project-actions"><button type="button" class="secondary project-share-action" data-share-id="${esc(p.id)}" aria-label="Share ${esc(p.name)}">Share</button><button type="button" class="secondary project-manage-action" data-manage-id="${esc(p.id)}" aria-label="Manage ${esc(p.name)}">Manage</button></div>
  </li>`).join('');
  $('projects').innerHTML=rows.length?'<ul class="project-compact-list">'+list+'</ul>':(status==='archived'?'No archived projects.':status==='active'?'No active projects.':'No projects yet.');
-
+ window.OffsetUploadTime?.update();
 }
 async function renameProject(projectId){
  const project=allProjects.find(p=>p.id===projectId);if(!project)return;
