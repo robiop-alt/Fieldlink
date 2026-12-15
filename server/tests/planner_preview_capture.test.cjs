@@ -22,6 +22,7 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
  const ctx={fillRect(){},drawImage(){},fillText(text){texts.push(text)},measureText(text){return {width:text.length*7}}};
  class Canvas extends Element{
   constructor(){super('canvas');this.width=1536;this.height=1000}
+  toDataURL(type){return 'data:'+type+';base64,preview'}
   getContext(){return ctx} captureStream(){return {getTracks:()=>[{stop(){trackStops++}}]}}
  }
  class Recorder{
@@ -36,9 +37,10 @@ function setup({supported=true,failEncoder=false,failStart=false,recordGuides,re
  if(withMap)bridge.scenePose=(_plan,t)=>({here:[1,2],agl:25+t*15,heading:0});
  const document={hidden:false,createElement:tag=>tag==='canvas'?new Canvas():new Element(tag),getElementById:id=>elements[id],querySelector:()=>panel,body:new Element(),addEventListener(k,fn){events.set(k,fn)}};
  const window={OFFSETPlannerPresentation:bridge,MediaRecorder:Recorder,addEventListener(name,fn){windowEvents.set(name,fn)}};
+ if(withMap)window.OFFSETPlanner={getPlanName:()=>'Oslo'};
  if(withMap)window.OFFSETRecordingMap={
   prepare:async(_plan,poseAt)=>{assert.equal(poseAt(0).agl,25);return {
-   draw:(_ctx,_x,_y,pose)=>texts.push('Map pose '+pose.agl)
+   draw:(_ctx,_x,_y,pose,width)=>{assert.equal(width,768);texts.push('Map pose '+pose.agl)}
   }}
  };
  if(recordGuides!==undefined)window.OFFSETPlannerFraming={
@@ -187,8 +189,10 @@ test('Map + Camera shares the shot recording flow and prints the current cordon 
  app.seek.value='1000';app.render();
  assert.match(app.back().textContent,/REC/);
  assert.ok(app.texts.includes('Map pose 40'));
+ assert.ok(app.texts.includes('Oslo · Grønne Fingre'));
  assert.ok(app.texts.some(text=>text.includes('Radius 40 m · Diameter 80 m')));
  app.events.get('offset:sim-stopped')();
+ assert.match(app.nodes.find(n=>n.tag==='video').poster,/^data:image\/jpeg/);
  assert.equal(app.nodes.find(n=>n.tag==='a').download,'Grønne Fingre-map-camera.mp4');
  assert.equal(app.counts().trackStops,1);
 });

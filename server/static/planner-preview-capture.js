@@ -122,7 +122,7 @@ function copyWebGLFrame(src){
 }
 function drawFrame(state){
  const {canvas,ctx,source,viewer}=state;
- const mapWidth=state.map?960:0, cameraWidth=canvas.width-mapWidth;
+ const mapWidth=state.map?Math.round(canvas.width*0.4):0, cameraWidth=canvas.width-mapWidth;
  const scale=Math.min(cameraWidth/source.width,canvas.height/source.height);
  const width=source.width*scale,height=source.height*scale;
  ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -150,11 +150,13 @@ function drawFrame(state){
  ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,labelX+28,37,canvas.width-labelX-56);
  if(state.map){
   const pose=state.poseAt(Number(seek.value||0)/1000);
-  state.map.draw(ctx,0,72,pose);
-  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';ctx.fillText(state.name,hasLogo?350:22,45,hasLogo?580:910);
+  state.map.draw(ctx,0,(canvas.height-mapWidth)/2,pose,mapWidth);
+  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';
+  const heading=[state.projectName,state.name].filter(Boolean).join(' · ');
+  ctx.fillText(heading,22,hasLogo?108:56,mapWidth-44);
   const radius=Math.round(Math.max(0,pose.agl));
   ctx.font='600 22px sans-serif';ctx.fillStyle='#ff9b38';
-  ctx.fillText('1:1 cordon estimate · Radius '+radius+' m · Diameter '+Math.round(2*Math.max(0,pose.agl))+' m',22,1063,920);
+  ctx.fillText('1:1 cordon estimate · Radius '+radius+' m · Diameter '+Math.round(2*Math.max(0,pose.agl))+' m',22,1063,mapWidth-44);
   ctx.font='23px sans-serif';ctx.fillStyle='#fff';
   ctx.fillText('Orange shading · Planned area along the whole route',mapWidth+28,canvas.height-102,900);
   ctx.fillText('Green line · Flight path     Red markers · Road marshals',mapWidth+28,canvas.height-70,900);
@@ -184,12 +186,20 @@ function finish(note=''){
  if(!state.started){cleanup(state);session=null;leaveClean();ready();return}
  if(state.recorder?.state!=='inactive')state.recorder.stop();
 }
+function recordingPoster(source){
+ try{
+  const thumbnail=document.createElement('canvas');
+  thumbnail.width=854;thumbnail.height=480;
+  thumbnail.getContext('2d').drawImage(source,0,0,thumbnail.width,thumbnail.height);
+  return thumbnail.toDataURL('image/jpeg',.84);
+ }catch{return ''}
+}
 function showResult(state){
  if(lastURL)URL.revokeObjectURL(lastURL);
  const type=state.recorder.mimeType||state.type,blob=new Blob(state.chunks,{type});
  if(!blob.size){message.textContent='No video was captured. Try recording again.';video.hidden=true;actions.hidden=true;actions.append(close);result.append(close);result.showModal();return}
  const file=new File([blob],filename(state.name,type,!!state.map),{type});
- lastURL=URL.createObjectURL(blob);video.hidden=false;video.src=lastURL;actions.hidden=false;actions.append(close);
+ lastURL=URL.createObjectURL(blob);video.hidden=false;video.poster=recordingPoster(state.canvas);video.src=lastURL;actions.hidden=false;actions.append(close);
  save.href=lastURL;save.download=file.name;save.target='_blank';save.rel='noopener';
  share.hidden=!navigator.canShare?.({files:[file]});
  share.onclick=async()=>{try{await navigator.share({files:[file],title:'Shot preview'})}catch(error){if(error.name!=='AbortError')message.textContent='Sharing failed. Use Download video instead.'}};
@@ -200,7 +210,7 @@ async function record(withMap=false){
  const api=bridge(),viewer=api?.viewer(),type=mimeType();
  if(session||!viewer||!type)return;
  const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
- const state={viewer,source:viewer.scene.canvas,type,name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
+ const state={viewer,source:viewer.scene.canvas,type,projectName:window.OFFSETPlanner?.getPlanName?.(),name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
   api.prepare();state.reference=window.OFFSETPlannerReference?.beginRecording();session=state;panel.classList.add('sim-recording');enterClean();
@@ -348,7 +358,7 @@ async function exportFilm(job,api,plan,weather,lights,trial,progress){
    progress(i+1,count);
   }
   await encoder.flush();check();mux.finalize();
-  return {name:(plan.shot?.title||plan.shot?.name||'Shot')+(trial?'-AI-test':'-AI'),
+  return {canvas:state.canvas,name:(plan.shot?.title||plan.shot?.name||'Shot')+(trial?'-AI-test':'-AI'),
    recorder:{mimeType:'video/mp4'},chunks:[target.buffer],note:'25 fps · AI Detail · Simulated weather and lighting.'};
  }finally{
   if(encoder&&encoder.state!=='closed')encoder.close();
