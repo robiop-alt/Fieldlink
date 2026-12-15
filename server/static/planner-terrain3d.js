@@ -774,10 +774,6 @@ uniform vec3 cameraOffset;
 uniform vec3 anchorUp;
 uniform float rebuild;
 uniform float compareMode;
-uniform vec3 sceneFacade;
-uniform vec3 sceneFoliage;
-uniform vec3 sceneScale;
-uniform vec3 sceneGrade;
 uniform float autumn;
 uniform float winter;
 uniform vec3 lightRay;
@@ -828,20 +824,14 @@ vec3 material(vec3 base,vec3 p,vec3 n,float metres,float green,float pixel){
  vec3 rgb=base;
  // Retain photographed openings and surface detail. Tint only when a shot
  // has an imported material palette, preserving the underlying luminance.
- if(sceneFacade.x>=0. && vertical>.001){
-  vec3 weights=vec3(.2126,.7152,.0722);
-  vec3 tint=sceneFacade/max(.15,dot(sceneFacade,weights));
-  rgb=mix(base,tint*dot(base,weights),.18*vertical*(1.-green)*coverage);
- }
  if(trees>.005){
   // Broad crown and branch variations in a fixed oblique projection.
   vec2 b=vec2(p.x+.43*p.y,p.z+.69*p.y);
-  float crown=cineNoise(b*.41/sceneScale.z);
+  float crown=cineNoise(b*.41);
   float branch=cineNoise(b*1.61+crown*1.9);
   float light=.7*crown+.3*mix(.5,branch,1.-smoothstep(.1,.32,pixel));
   float shade=smoothstep(.19,.81,light);
   vec3 tint=mix(vec3(.22,.32,.19),vec3(.83,.95,.48),shade);
-  if(sceneFoliage.x>=0.)tint=mix(tint,sceneFoliage*(.58+1.86*shade),.65);
   tint=mix(tint,vec3(.98,.54,.18)*(.36+shade),autumn*smoothstep(.34,.73,crown));
   tint=mix(tint,vec3(.55,.52,.45)*(.5+shade),winter*.68);
   if(weather==4.)tint=mix(tint,vec3(1.32,1.36,1.41),smoothstep(.47,.74,light)*.8);
@@ -928,12 +918,12 @@ void main(){
    float leafMask=smoothstep(.0,.07,(src.g-src.b)/max(.08,src.g))
                  *smoothstep(.72,.98,src.g/max(.06,src.r));
    float surfaceMask=1.-smoothstep(.13,.48,length(dx)+length(dy));
-   vec2 spacing=reconstruct?sceneScale.xy:vec2(3.,3.3);
+   vec2 spacing=reconstruct?vec2(2.85,3.3):vec2(3.,3.3);
    vec2 grid=vec2(abs(normal.x)>abs(normal.y)?local.y:local.x,local.z)/spacing;
    float seed=cineHash(floor(grid));
    vec2 cell=abs(fract(grid)-.5);
    float glow=1.-smoothstep(.12,.30,max(cell.x,cell.y));
-   float lit=reconstruct?sceneGrade.x:.28;
+   float lit=.28;
    rgb+=mix(vec3(1.,.64,.29),vec3(.83,.88,1.),step(.94,seed))
     *night*wall*surfaceMask*(1.-max(leafMask,vegetation(src.rgb)))*step(1.-lit,seed)
     *glow*(1.-smoothstep(180.,650.,metres))*.68;
@@ -944,10 +934,6 @@ void main(){
  rgb=mix(vec3(luma),rgb,.92);
  rgb=mix(rgb,rgb*rgb*(3.-2.*rgb),.19)+.014;
  rgb+=vec3(.07,.012,-.068)*lookBias*(.25+.75*luma);
- if(reconstruct){
-  rgb=(rgb-.38)*sceneGrade.z+.38;
-  rgb+=sceneGrade.y*vec3(.095,.016,-.085)*(.24+.76*luma);
- }
  rgb*=1.-.16*dot(uv-.5,uv-.5);
  if(weather==3.||weather==4.){
   bool snow=weather==4.;
@@ -982,26 +968,9 @@ function syncCinematic(){
    }
    return anchor;
   }
-  const palette={},fallback=new C.Cartesian3(-1,-1,-1);
-  let lastProfile;
-  function paletteValue(name){
-   const profile=window.OFFSETSceneAnalysis?.active();
-   if(profile!==lastProfile||!palette.scale){
-    lastProfile=profile;
-    const color=hex=>hex?new C.Cartesian3(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)):fallback;
-    palette.facade=color(profile?.facade);palette.foliage=color(profile?.foliage);
-    palette.scale=new C.Cartesian3(profile?.bayM??2.85,profile?.floorM??3.3,profile?.crown??1);
-    palette.grade=new C.Cartesian3(profile?.lit??.28,profile?.warmth??0,profile?.contrast??1);
-   }
-   return palette[name];
-  }
   cinematicStage=scene.postProcessStages.add(new C.PostProcessStage({
    name:'offset_cinematic_alpha',fragmentShader:cinematicShader,
    uniforms:{
-    sceneFacade:()=>paletteValue('facade'),
-    sceneFoliage:()=>paletteValue('foliage'),
-    sceneScale:()=>paletteValue('scale'),
-    sceneGrade:()=>paletteValue('grade'),
     strength:()=>viewer.offsetFilm?1:Number($('cine-mix').value)/100,
     weather:()=>viewer.offsetFilm?.weather??-1,
     cityLights:()=>viewer.offsetFilm?.lights?1:0,
@@ -2048,36 +2017,6 @@ window.OFFSETPlannerPresentation={
   return {camera:'Inspire 3 X9',lens:shot?.lens||'',format:window.OFFSETPlannerFraming.formatLabel(shot),
    speed:Math.max(.5,Number($('sim-speed').value)||3),
    tilt:viewer?viewer.camera.pitch*deg:null,pan:viewer?viewer.camera.heading*deg:null};
- },
- // Test-only access to the existing rendered view. No separate tileset or API key.
- beginGoogleTest(){
-  const current=this.viewer(),tiles=buildingTileset;
-  if(!current||!tiles||current.scene.globe.show||$('sim-3d-source').value!=='google')
-   throw Error('Load Photorealistic · Google in 3D settings first.');
-  const {camera,scene,entities}=current,ctl=scene.screenSpaceCameraController;
-  const position=camera.positionWC.clone(),direction=camera.directionWC.clone(),up=camera.upWC.clone();
-  const frustum=camera.frustum.clone(),wasOverview=overview,priorFov=lastCameraHorizontalFov;
-  const inputs=ctl.enableInputs,collision=ctl.enableCollisionDetection,show=entities.show;
-  let visible=0;
-  overview=false;entities.show=false;ctl.enableInputs=false;
-  return {
-   current,
-   move(p){
-    visible=visibleBuildingTiles;
-    cameraAt(p.here,p.height,p.heading,p.tilt,p.horizontalFov);
-   },
-   ready(){
-    if(current!==viewer||tiles!==buildingTileset||scene.globe.show)throw Error('3D source changed.');
-    return visibleBuildingTiles>visible&&tiles.tilesLoaded;
-   },
-   end(){
-    if(current!==viewer||current.isDestroyed())return;
-    overview=wasOverview;lastCameraHorizontalFov=priorFov;
-    entities.show=show;ctl.enableInputs=inputs;ctl.enableCollisionDetection=collision;
-    camera.frustum=frustum;camera.setView({destination:position,orientation:{direction,up}});
-    scene.requestRender();
-   }
-  };
  },
  beginFilm(plan,weather,lights,rebuild){
   const current=viewer,previous=playElapsed,wasOn=$('cine-on').checked;
