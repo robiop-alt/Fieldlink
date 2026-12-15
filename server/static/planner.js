@@ -1099,7 +1099,7 @@ function moveTargetFromPreview(point){
  const shot=getShot();if(!shot||!coordsOk(point))return;
  shot.target=point;renderMap();scheduleSave();
 }
-window.OFFSETPlanner={getShot,followCamera,appendPreviewWaypoint,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
+window.OFFSETPlanner={getPlanName:()=>current?.name||'',getShot,followCamera,appendPreviewWaypoint,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
  setActiveWaypoint:selectWaypoint,moveWaypoint:moveWaypointFromPreview,moveTarget:moveTargetFromPreview,
  getBearing:()=>{const shot=getShot();return shot?effectiveBearing(shot):0},save:scheduleSave,renderMap,render,coordsOk,lensFov,setShotLens,captureFormatChanged,shotTime,setShotTime};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&saveTimer){clearTimeout(saveTimer);saveTimer=null;saveNow(current)}});start();
