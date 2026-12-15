@@ -681,8 +681,21 @@ async function loadVectorMaps(){
  }
  if(!L.maplibreGL)await loadMapScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js');
 }
+const osmURL='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const kartverketURL=layer=>'https://cache.kartverket.no/v1/wmts/1.0.0/'+layer+'/default/webmercator/{z}/{y}/{x}.png';
+const vectorStyle=style=>'https://tiles.openfreemap.org/styles/'+style;
+
+async function getRecordingBasemap(){
+ const key=basemapPicker.value;
+ if(Object.hasOwn(vectorMaps,key)){
+  await (vectorLoader??=loadVectorMaps().catch(error=>{vectorLoader=null;throw error}));
+  return {style:vectorStyle(vectorMaps[key]),credit:'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors'};
+ }
+ if(Object.hasOwn(norwegianMaps,key))return {url:kartverketURL(norwegianMaps[key]),maxZoom:18,credit:'© Kartverket'};
+ return {url:osmURL,maxZoom:19,credit:'© OpenStreetMap contributors'};
+}
 function standardMap(){
- return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+ return L.tileLayer(osmURL,{
   maxZoom:19,attribution:'© OpenStreetMap contributors'
  });
 }
@@ -717,7 +730,7 @@ async function applyBasemapStyle(value){
    await vectorLoader;
    if(request!==basemapRequest)return;
    const layer=L.maplibreGL({
-    style:'https://tiles.openfreemap.org/styles/'+vector,
+    style:vectorStyle(vector),
     interactive:false,pane:'tilePane',
     attributionControl:{customAttribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors'}
    });
@@ -729,7 +742,7 @@ async function applyBasemapStyle(value){
     if(!ready&&(!gl.getStyle()||event.sourceId==='openmaptiles'&&!event.tile))fallback();
    });
   }else if(norwegian){
-   const layer=L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/'+norwegian+'/default/webmercator/{z}/{y}/{x}.png',{
+   const layer=L.tileLayer(kartverketURL(norwegian),{
     maxNativeZoom:18,maxZoom:19,attribution:'© <a href="https://www.kartverket.no/">Kartverket</a>'
    });
    let loaded=false;
@@ -1099,7 +1112,7 @@ function moveTargetFromPreview(point){
  const shot=getShot();if(!shot||!coordsOk(point))return;
  shot.target=point;renderMap();scheduleSave();
 }
-window.OFFSETPlanner={getPlanName:()=>current?.name||'',getShot,followCamera,appendPreviewWaypoint,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
+window.OFFSETPlanner={getRecordingBasemap,getPlanName:()=>current?.name||'',getShot,followCamera,appendPreviewWaypoint,getMap:()=>map,getActiveWaypoint:()=>activeWaypoint,
  setActiveWaypoint:selectWaypoint,moveWaypoint:moveWaypointFromPreview,moveTarget:moveTargetFromPreview,
  getBearing:()=>{const shot=getShot();return shot?effectiveBearing(shot):0},save:scheduleSave,renderMap,render,coordsOk,lensFov,setShotLens,captureFormatChanged,shotTime,setShotTime};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&saveTimer){clearTimeout(saveTimer);saveTimer=null;saveNow(current)}});start();

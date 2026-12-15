@@ -6,7 +6,7 @@ function project([lat,lon],origin){
  const delta=((lon-origin+180)%360+360)%360-180;
  return {x:(origin+delta+180)/360,y:.5-Math.asinh(Math.tan(phi))/(2*Math.PI),perMeter:1/(globe*Math.cos(phi))};
 }
-function tile(z,x,y){
+function tile(url,z,x,y){
  return new Promise(resolve=>{
   const image=new Image(),limit=2**z;
   const timeout=setTimeout(()=>done(null),4000);
@@ -15,9 +15,49 @@ function tile(z,x,y){
   }
   image.crossOrigin='anonymous';
   image.onload=()=>done(image);image.onerror=()=>done(null);
-  image.src='https://tile.openstreetmap.org/'+z+'/'+((x%limit+limit)%limit)+'/'+y+'.png';
+  image.src=url.replace('{z}',z).replace('{x}',(x%limit+limit)%limit).replace('{y}',y);
  });
 }
+async function drawVectorMap(ctx,style,x0,y0,span){
+ const container=document.createElement('div');
+ container.style.cssText='position:fixed;left:-2000px;top:0;width:'+size+'px;height:'+size+'px;pointer-events:none';
+ document.body.append(container);
+ let map,timer;
+ try{
+  const latitude=Math.atan(Math.sinh(Math.PI*(1-2*(y0+span/2))))*180/Math.PI;
+  map=new window.maplibregl.Map({
+   container,style,center:[(x0+span/2)*360-180,latitude],
+   zoom:Math.log2(size/span/512),maxPitch:0,interactive:false,attributionControl:false,
+   canvasContextAttributes:{preserveDrawingBuffer:true}
+  });
+  return await new Promise(resolve=>{
+   timer=setTimeout(()=>resolve(false),8000);
+   map.once('idle',()=>{
+    if(!map.isStyleLoaded())return resolve(false);
+    try{
+     ctx.drawImage(map.getCanvas(),0,0,size,size);
+     resolve(true);
+    }catch{resolve(false)}
+   });
+  });
+ }catch{return false}
+ finally{clearTimeout(timer);map?.remove();container.remove()}
+}
+
+async function drawBasemap(ctx,source,scale,x0,y0,span){
+ if(source.style)return drawVectorMap(ctx,source.style,x0,y0,span);
+ const zoom=Math.max(0,Math.min(source.maxZoom,Math.floor(Math.log2(scale/tileSize))));
+ const n=2**zoom,step=size/(span*n),tiles=[];
+ for(let y=Math.max(0,Math.floor(y0*n));y<Math.min(n,Math.ceil((y0+span)*n));y++){
+  for(let x=Math.floor(x0*n);x<Math.ceil((x0+span)*n);x++){
+   tiles.push(tile(source.url,zoom,x,y).then(image=>({x,y,image})));
+  }
+ }
+ const cells=await Promise.all(tiles);
+ for(const {x,y,image} of cells)if(image)ctx.drawImage(image,(x/n-x0)*scale,(y/n-y0)*scale,step+.5,step+.5);
+ return cells.some(cell=>cell.image);
+}
+
 async function prepare(plan,poseAt){
  const origin=plan.points[0][1];
  const count=Math.max(120,Math.min(1600,Math.ceil(plan.total/2)));
@@ -37,16 +77,11 @@ async function prepare(plan,poseAt){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
  const ctx=canvas.getContext('2d');
  ctx.fillStyle='#253738';ctx.fillRect(0,0,size,size);
- const zoom=Math.max(0,Math.min(19,Math.floor(Math.log2(scale/tileSize))));
- const n=2**zoom,step=size/(span*n),tiles=[];
- for(let y=Math.max(0,Math.floor(y0*n));y<Math.min(n,Math.ceil((y0+span)*n));y++){
-  for(let x=Math.floor(x0*n);x<Math.ceil((x0+span)*n);x++){
-   tiles.push(tile(zoom,x,y).then(image=>({x,y,image})));
-  }
- }
- const cells=await Promise.all(tiles);
- for(const {x,y,image} of cells)if(image)ctx.drawImage(image,(x/n-x0)*scale,(y/n-y0)*scale,step+.5,step+.5);
- const hasTiles=cells.some(cell=>cell.image);
+ let source,hasTiles=false;
+ try{
+  source=await window.OFFSETPlanner.getRecordingBasemap();
+  hasTiles=await drawBasemap(ctx,source,scale,x0,y0,span);
+ }catch{}
  ctx.fillStyle='rgba(13,24,24,.23)';ctx.fillRect(0,0,size,size);
  ctx.beginPath();
  for(const p of route){
@@ -80,8 +115,10 @@ async function prepare(plan,poseAt){
  ctx.fillStyle='#152322';ctx.fillRect(14,size-64,Math.max(250,bar+26),50);
  ctx.fillStyle='#fff';ctx.fillRect(26,size-36,bar,3);ctx.font='18px sans-serif';
  ctx.fillText(meters+' m · N ↑',26,size-44);
- ctx.textAlign='right';ctx.fillStyle='#152322';ctx.fillRect(size-348,size-38,334,24);
- ctx.fillStyle='#fff';ctx.fillText(hasTiles?'© OpenStreetMap contributors':'Route diagram · basemap unavailable',size-23,size-21);
+ const credit=hasTiles?source.credit:'Route diagram · basemap unavailable';
+ const creditWidth=ctx.measureText(credit).width+16;
+ ctx.textAlign='right';ctx.fillStyle='#152322';ctx.fillRect(size-15-creditWidth,size-38,creditWidth,24);
+ ctx.fillStyle='#fff';ctx.fillText(credit,size-23,size-21);
  ctx.textAlign='left';
  return {
   draw(ctx,x,y,pose,width=size){
