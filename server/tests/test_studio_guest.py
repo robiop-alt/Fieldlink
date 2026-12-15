@@ -36,7 +36,13 @@ def test_guest_sees_only_guest_plans(monkeypatch):
         assert guest.delete(f'{route}/{own}', headers=headers).status_code == 404
         assert guest.put(f'{route}/{assigned}', json={'name':'Invalid origin'}).status_code == 403
         assert guest.put(f'{route}/{assigned}', headers=headers, json={'name':'Guest update'}).status_code == 200
-        assert guest.post('/api/studio/logout', headers=headers).status_code == 200
+        token_route = route + '/cesium-token'
+    assert admin.put(token_route, headers=headers, json={'token':'test-shared-token'}).status_code == 200
+    assert guest.get(token_route).json()['token'] == 'test-shared-token'
+    assert guest.put(token_route, headers=headers, json={'token':'test-guest-token'}).status_code == 200
+    assert guest.get(token_route).json()['token'] == 'test-guest-token'
+    assert admin.get(token_route).json()['token'] == 'test-shared-token'
+    assert guest.post('/api/studio/logout', headers=headers).status_code == 200
         assert guest.get(route).status_code == 401
     finally:
         for key in (own, assigned):
