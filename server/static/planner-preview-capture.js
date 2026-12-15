@@ -56,7 +56,13 @@ function fitRecordingView(){
  view.style.setProperty('--record-height',height+'px');
  bridge()?.resize();
 }
-function filename(name,type,withMap=false){
+function filename(name,type,withMap=false,projectName='',date=new Date()){
+ const initials=(projectName.normalize('NFC').match(/[\p{L}\p{N}]+/gu)||[]).map(word=>Array.from(word)[0]).join('').toUpperCase().slice(0,30);
+ if(withMap&&initials){
+  const day=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(part=>String(part).padStart(2,'0')).join('-');
+  const shot=String(name||'Shot').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g,'-').trim().slice(0,100)||'Shot';
+  return initials+'_'+shot+'_'+day+(type.includes('mp4')?'.mp4':'.webm');
+ }
  return (String(name||'Shot').normalize('NFC').replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').trim().slice(0,100)||'Shot')+(withMap?'-map-camera.':'-preview.')+(type.includes('mp4')?'mp4':'webm');
 }
 // Export the pure format helpers for browser-independent regression tests.
@@ -198,7 +204,7 @@ function showResult(state){
  if(lastURL)URL.revokeObjectURL(lastURL);
  const type=state.recorder.mimeType||state.type,blob=new Blob(state.chunks,{type});
  if(!blob.size){message.textContent='No video was captured. Try recording again.';video.hidden=true;actions.hidden=true;actions.append(close);result.append(close);result.showModal();return}
- const file=new File([blob],filename(state.name,type,!!state.map),{type});
+ const file=new File([blob],filename(state.name,type,!!state.map,state.projectName,state.date),{type});
  lastURL=URL.createObjectURL(blob);video.hidden=false;video.poster=recordingPoster(state.canvas);video.src=lastURL;actions.hidden=false;actions.append(close);
  save.href=lastURL;save.download=file.name;save.target='_blank';save.rel='noopener';
  share.hidden=!navigator.canShare?.({files:[file]});
@@ -210,7 +216,7 @@ async function record(withMap=false){
  const api=bridge(),viewer=api?.viewer(),type=mimeType();
  if(session||!viewer||!type)return;
  const plan=api.plan();if(plan.points.length<2||plan.total<=0){api.status('Add two different waypoints before recording a shot.');return}
- const state={viewer,source:viewer.scene.canvas,type,projectName:window.OFFSETPlanner?.getPlanName?.(),name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
+ const state={viewer,source:viewer.scene.canvas,type,date:new Date(),projectName:window.OFFSETPlanner?.getPlanName?.(),name:plan.shot?.title||plan.shot?.name||'Shot',framing:window.OFFSETPlannerFraming?.settings(plan.shot),chunks:[],bytes:0,frames:0};
  try{
   // Prepare before setting session: stopping an earlier playback is not an end-of-recording event.
   api.prepare();state.reference=window.OFFSETPlannerReference?.beginRecording();session=state;panel.classList.add('sim-recording');enterClean();
