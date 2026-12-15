@@ -181,7 +181,11 @@ test('Map + Camera shares the shot recording flow and prints the current cordon 
  const app=setup({withMap:true});
  const button=app.nodes.find(n=>n.id==='sim-record-map');
  assert.equal(button.hidden,false);
- await button.click();app.seek.value='1000';app.render();
+ await button.click();
+ const monitor=app.view.children.find(el=>el.className==='sim-record-monitor');
+ assert.ok(monitor instanceof Object && typeof monitor.captureStream==='function');
+ app.seek.value='1000';app.render();
+ assert.match(app.back().textContent,/REC/);
  assert.ok(app.texts.includes('Map pose 40'));
  assert.ok(app.texts.some(text=>text.includes('Radius 40 m · Diameter 80 m')));
  app.events.get('offset:sim-stopped')();
