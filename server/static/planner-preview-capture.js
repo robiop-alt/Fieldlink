@@ -138,13 +138,20 @@ function drawFrame(state){
  // Small camera metadata is burned into the video, independent of the UI HUD.
  const label=metadataLabel(bridge()?.telemetry?.());
  ctx.font='18px sans-serif';
- const labelWidth=Math.min(cameraWidth-36,ctx.measureText(label).width+20);
- ctx.fillStyle='rgba(0,0,0,.42)';ctx.fillRect(mapWidth+18,16,labelWidth,30);
- ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,mapWidth+28,37,cameraWidth-56);
+ const logo=$('studio-recording-logo');
+ const hasLogo=logo?.complete&&logo.naturalWidth>0;
+ const labelX=mapWidth|| (hasLogo?344:0);
+ if(hasLogo){
+  ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(10,9,322,51);
+  ctx.drawImage(logo,20,18,300,300*logo.naturalHeight/logo.naturalWidth);
+ }
+ const labelWidth=Math.min(canvas.width-labelX-36,ctx.measureText(label).width+20);
+ ctx.fillStyle='rgba(0,0,0,.42)';ctx.fillRect(labelX+18,16,labelWidth,30);
+ ctx.fillStyle='rgba(255,255,255,.94)';ctx.fillText(label,labelX+28,37,canvas.width-labelX-56);
  if(state.map){
   const pose=state.poseAt(Number(seek.value||0)/1000);
   state.map.draw(ctx,0,72,pose);
-  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';ctx.fillText(state.name,22,45,910);
+  ctx.fillStyle='#fff';ctx.font='600 30px sans-serif';ctx.fillText(state.name,hasLogo?350:22,45,hasLogo?580:910);
   const radius=Math.round(Math.max(0,pose.agl));
   ctx.font='600 22px sans-serif';ctx.fillStyle='#ff9b38';
   ctx.fillText('1:1 cordon estimate · Radius '+radius+' m · Diameter '+Math.round(2*Math.max(0,pose.agl))+' m',22,1063,920);
@@ -165,6 +172,8 @@ function drawFrame(state){
  ctx.fillStyle='#fff';lines.forEach((text,i)=>ctx.fillText(text,mapWidth+10,top+size+i*lineHeight));
 }
 function cleanup(state){
+ state.monitor?.remove?.();
+ if(state.monitor)panel.classList.remove('sim-monitoring');
  clearTimeout(state.timer);state.removeRender?.();state.removeRender=null;
  state.reference?.stop();state.reference=null;
  state.stream?.getTracks().forEach(track=>track.stop());
@@ -198,15 +207,20 @@ async function record(withMap=false){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(session!==state)return;
   fitRecordingView();api.prepare();
+  state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
+  state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
   if(withMap){
+   state.monitor=state.canvas;state.monitor.className='sim-record-monitor';
+   state.monitor.setAttribute('aria-label','Map and camera recording preview');
+   state.ctx.fillStyle='#101b18';state.ctx.fillRect(0,0,state.canvas.width,state.canvas.height);
+   state.ctx.fillStyle='#fff';state.ctx.font='36px sans-serif';state.ctx.fillText('Preparing map and camera…',48,80);
+   view.append(state.monitor);panel.classList.add('sim-monitoring');
    state.poseAt=fraction=>api.scenePose(plan,fraction);
    api.status('Preparing route and map for video…');
    state.map=await window.OFFSETRecordingMap.prepare(plan,state.poseAt);
    if(session!==state)return;
    state.readback=viewer.scene.globe?.show===false;
   }
-  state.canvas=document.createElement('canvas');[state.canvas.width,state.canvas.height]=dimensions(state.source.width,state.source.height);
-  state.ctx=state.canvas.getContext('2d');if(!state.ctx)throw Error('Video capture canvas is unavailable.');
   state.stream=state.canvas.captureStream(30);
   state.recorder=new MediaRecorder(state.stream,{mimeType:type,videoBitsPerSecond:6000000});
   state.recorder.ondataavailable=event=>{if(event.data.size){state.chunks.push(event.data);state.bytes+=event.data.size;if(state.bytes>128*1024*1024)finish('Recording stopped at the size limit. The video contains a partial shot.')}};
@@ -221,7 +235,7 @@ async function record(withMap=false){
    try{
     drawFrame(state);state.frames++;
     if(state.recorder.state==='inactive'&&!state.started){
-     state.started=true;clearTimeout(state.timer);state.recorder.start(1000);state.reference?.start();api.play();
+     state.started=true;clearTimeout(state.timer);state.recorder.start(1000);if(state.monitor)back.textContent='● REC · Stop recording';state.reference?.start();api.play();
      state.timer=setTimeout(()=>finish('Recording stopped after five minutes. The video contains a partial shot.'),300000);
     }
    }catch(error){
@@ -349,7 +363,7 @@ async function exportFilm(job,api,plan,weather,lights,trial,progress){
 function installFilmExport(){
  const launch=document.createElement('button');
  launch.type='button';launch.className='secondary';launch.textContent='Render in AI';
- recordButton.after(launch);
+ (mapRecordingAvailable?mapButton:recordButton).after(launch);
  const dialog=document.createElement('dialog');
  dialog.className='sim-recording-result';dialog.style.maxWidth='400px';
  dialog.innerHTML=`<h2>Render in AI <small style="color:#9dd9ff">ALPHA</small></h2>
