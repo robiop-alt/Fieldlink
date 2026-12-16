@@ -8,6 +8,10 @@
   const bar = document.querySelector('.planner-bar');
   if (!workspace || !sidebar || !preview || !mapPanel || !bar) return;
 
+  // Phone layout must not activate on narrow iPad windows or desktop.
+  document.body.classList.toggle('studio-iphone',
+    /\biPhone\b/.test(navigator.userAgent) || navigator.platform === 'iPhone');
+
   document.querySelector('.planner-heading strong').firstChild.textContent = 'Drone Studio ';
   $('planner-refresh').title = 'Refresh Drone Studio';
   $('planner-refresh').setAttribute('aria-label', 'Refresh Drone Studio');
