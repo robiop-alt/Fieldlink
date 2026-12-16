@@ -214,21 +214,53 @@ body.planner-studio{background:#0b1512}
  opacity:1;pointer-events:auto;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));
 }
 
-/* Move the tools out of the transport row only in iPhone Map + Camera. */
+/* Dock playback below the preview only in expanded iPhone Map + Camera. */
 @media screen{
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split){
   --phone-tool-size:44px;
+  --phone-playbar-left:max(8px,env(safe-area-inset-left));
+  --phone-playbar-right:max(8px,env(safe-area-inset-right));
+  --phone-playbar-bottom:max(6px,env(safe-area-inset-bottom));
+  --phone-speed-width:62px;
+  --phone-playbar-gap:4px;
+  --phone-playbar-height:calc(50px + var(--phone-playbar-bottom));
   --phone-tool-edge:max(10px,env(safe-area-inset-right));
  }
- .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .shot-simulator-main{
-  pointer-events:none;
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings) .shot-preview-view.sim-split{
+  bottom:var(--phone-playbar-height)!important;
+  height:calc(100% - var(--phone-playbar-height))!important;
+ }
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings) .shot-preview-view.sim-split .cesium-viewer-bottom{
+  bottom:0;
+ }
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) #shot-simulator-controls:not([hidden]){
+  box-sizing:border-box;height:var(--phone-playbar-height);
+  display:grid!important;align-items:center;
+  grid-template-columns:44px 44px minmax(0,1fr) var(--phone-speed-width);
+  grid-template-rows:44px;gap:var(--phone-playbar-gap);
+  padding:6px var(--phone-playbar-right) var(--phone-playbar-bottom) var(--phone-playbar-left)!important;
+  background:#101a18;box-shadow:0 -1px #31483f;
+  pointer-events:auto;
+ }
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) #shot-simulator-controls>.shot-simulator-main{
+  display:contents!important;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .shot-simulator-main>:is(#sim-play,#sim-reset){
+  grid-row:1;grid-column:1;width:44px;min-width:0;height:44px;min-height:44px;
+  margin:0;padding:0;font-size:18px;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .shot-simulator-main>#sim-reset{
+  grid-column:2;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) :is(.sim-play-label,.studio-reset-label,.studio-speed-label){
+  display:none;
  }
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .shot-simulator-main>*{
   pointer-events:auto;
  }
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .preview-tool-group{
   position:absolute;z-index:6;
-  right:var(--phone-tool-edge);bottom:calc(100% - 27px);
+  right:var(--phone-tool-edge);bottom:calc(100% + 4px);
   flex-direction:column;gap:4px;margin:0;
  }
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) #shot-simulator-controls .preview-tool{
@@ -239,10 +271,31 @@ body.planner-studio{background:#0b1512}
   display:none;
  }
  .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .shot-simulator-controls>.sim-timeline{
-  margin-top:5px;
+  grid-row:1;grid-column:3;gap:4px;margin:0;padding:0;
  }
- .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .studio-shot-speed>div{
-  top:auto;bottom:calc(100% + 4px);z-index:7;
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) #sim-seek{
+  height:44px;min-height:44px;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .sim-waypoint-tick{
+  top:50%;transform:translate(-50%,-50%);
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .studio-shot-speed{
+  position:static;grid-row:1;grid-column:4;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .studio-shot-speed summary{
+  box-sizing:border-box;height:44px;justify-content:center;font-variant-numeric:tabular-nums;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split):has(.studio-shot-speed[open]) #sim-timeline{
+  visibility:hidden;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .studio-shot-speed[open]>div{
+  box-sizing:border-box;z-index:7;top:6px;bottom:var(--phone-playbar-bottom);
+  left:calc(var(--phone-playbar-left) + 88px + 2 * var(--phone-playbar-gap));
+  right:calc(var(--phone-playbar-right) + var(--phone-speed-width) + var(--phone-playbar-gap));
+  width:auto;display:flex;align-items:center;
+ }
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .studio-shot-speed #sim-speed{
+  width:100%;min-width:0;touch-action:none;
  }
  .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded.tool-open:not(.sim-clean,.sim-expanded-settings) #shot-preview-view.sim-split{
   width:100%!important;
@@ -250,7 +303,7 @@ body.planner-studio{background:#0b1512}
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) #shot-simulator-controls>#preview-dock:not([hidden]){
   position:absolute;z-index:5;left:auto;
   right:calc(var(--phone-tool-edge) + var(--phone-tool-size) + 8px);
-  bottom:calc(100% - 27px);
+  bottom:calc(100% + 4px);
   width:min(340px,calc(100% - var(--phone-tool-edge) - var(--phone-tool-size) - 20px - env(safe-area-inset-left)));
   max-height:min(260px,31dvh);margin:0;
  }
@@ -258,10 +311,14 @@ body.planner-studio{background:#0b1512}
   right:calc(var(--phone-tool-edge) + var(--phone-tool-size) + 8px);
  }
 }
+@media screen and (orientation:landscape), screen and (min-width:850px){
+ .offset-planner.planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings) .shot-preview-view.sim-split :is(#sim-split-map,#sim-split-divider){
+  bottom:0;
+ }
+}
 @media screen and (orientation:landscape) and (max-height:370px){
  .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .preview-tool-group{
-  bottom:calc(100% - 63px);
-  max-height:calc(100dvh - var(--sim-heading-height,48px) - 96px - env(safe-area-inset-bottom));
+  max-height:calc(var(--sim-viewport-height,100dvh) - var(--sim-heading-height,48px) - var(--phone-playbar-height) - 8px);
   overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
  }
 }
