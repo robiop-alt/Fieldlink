@@ -258,3 +258,10 @@ body.planner-studio{background:#0b1512}
   right:calc(var(--phone-tool-edge) + var(--phone-tool-size) + 8px);
  }
 }
+@media screen and (orientation:landscape) and (max-height:370px){
+ .planner-studio.studio-iphone .shot-preview-panel.sim-expanded:not(.sim-clean,.sim-expanded-settings):has(.shot-preview-view.sim-split) .preview-tool-group{
+  bottom:calc(100% - 63px);
+  max-height:calc(100dvh - var(--sim-heading-height,48px) - 96px - env(safe-area-inset-bottom));
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+ }
+}
