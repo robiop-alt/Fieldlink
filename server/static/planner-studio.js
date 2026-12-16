@@ -8,9 +8,9 @@
   const bar = document.querySelector('.planner-bar');
   if (!workspace || !sidebar || !preview || !mapPanel || !bar) return;
 
-  document.querySelector('.planner-heading strong').firstChild.textContent = 'Drone Studio Premium Pro + 💎 ';
-  $('planner-refresh').title = 'Refresh Drone Studio Premium Pro +';
-  $('planner-refresh').setAttribute('aria-label', 'Refresh Drone Studio Premium Pro +');
+  document.querySelector('.planner-heading strong').firstChild.textContent = 'Drone Studio ';
+  $('planner-refresh').title = 'Refresh Drone Studio';
+  $('planner-refresh').setAttribute('aria-label', 'Refresh Drone Studio');
   const classic = document.createElement('a');
   classic.href = '/planner';
   classic.className = 'studio-classic-link';
