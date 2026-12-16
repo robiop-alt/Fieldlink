@@ -518,6 +518,10 @@ def get_planner_cesium_token(request:Request):
     with db() as c:
         c.execute('CREATE TABLE IF NOT EXISTS planner_private_settings (name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL)')
         row=c.execute('SELECT encrypted_value FROM planner_private_settings WHERE name=?',(setting,)).fetchone()
+        if owner == STUDIO_GUEST and row is None:
+            # A guest-specific token takes priority over the shared Studio token.
+            row=c.execute('SELECT encrypted_value FROM planner_private_settings WHERE name=?',
+                          ('cesium_ion_token',)).fetchone()
     token=''
     if row:
         try: token=planner_token_cipher().decrypt(row['encrypted_value'].encode()).decode()
