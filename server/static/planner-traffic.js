@@ -146,7 +146,8 @@
       const {rows,source} = await response.json();
       if (version!==generation) return;
       accept(feed,rows);
-      feed.status.textContent = rows.length+' · '+source;
+      const area = feed.id==='aircraft' ? ' · 30 NM' : '';
+      feed.status.textContent = (rows.length || 'No recent positions')+' · '+source+area;
     } catch(error) {
       if (version===generation) feed.status.textContent = error.message==='Rate limited'?'Rate limited':'Source unavailable';
     } finally {
