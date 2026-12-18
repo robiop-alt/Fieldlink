@@ -87,7 +87,24 @@ function normalized(data){
 async function load(){try{const data=await api('/api/admin/planner');plans=data.plans.map(normalized);current=plans[0]||null;if(!current){await createPlan('Untitled plan');return}selectPlan(current.id)}catch(e){state('Load error');alert(e.message)}}
 async function createPlan(name,forGuest=false){try{const result=await api('/api/admin/planner',{method:'POST',body:JSON.stringify({name,for_guest:forGuest})});plans.unshift(normalized(result));selectPlan(result.id);state('Saved')}catch(e){alert(e.message)}}
 function selectPlan(id){if(saveTimer){clearTimeout(saveTimer);saveTimer=null;const pending=current;saveNow(pending)}current=plans.find(p=>p.id===id);activeShot=0;activeWaypoint=0;selectedWaypoints.clear();selectionShot=null;if(map&&current?.center&&Number.isFinite(current.center.lat)&&Number.isFinite(current.center.lng)){map.setView([current.center.lat,current.center.lng],current.zoom||12)}if(current&&!current.shots.length){const shot=blankShot('Opening shot');shot.marshals=current.marshals||[];current.marshals=[];current.shots.push(shot);scheduleSave()}render();renderMap()}
-function render(){const select=$('plan-select');select.replaceChildren(...plans.map(p=>{const el=document.createElement('option');el.value=p.id;el.textContent=p.name+(studioAdmin&&p.guestPlan?' (gjest)':'');return el}));select.value=current?.id||'';const mobile=$('mobile-shot');mobile.replaceChildren(...(current?.shots||[]).map((shot,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+(shot.name||'Untitled shot');return option}));mobile.value=String(activeShot);const list=$('shot-list');list.replaceChildren();current?.shots.forEach((shot,i)=>{const item=document.createElement('div');item.className='shot-item'+(i===activeShot?' active':'');const count=document.createElement('span');count.className='shot-count';count.textContent=shot.route.length+' pts';const n=document.createElement('span');n.className='shot-number';n.textContent=String(i+1).padStart(2,'0');const b=document.createElement('button');b.textContent=shot.name||'Untitled shot';b.onclick=()=>{readFields();activeShot=i;activeWaypoint=0;render();renderMap()};item.append(n,b,count);addShotOrdering(item,i);list.append(item)});const shot=getShot();loading=true;for(const key of ['name','description','drone','lens','date','time'])$('shot-'+key).value=shot?.[key]??'';$('shot-time').value=shotTime(shot);$('pdf-closure-area').checked=shot?.pdfClosureArea!==false;loading=false;syncDateDisplay();syncLensControls();updateConeControls();updateStats();document.dispatchEvent(new Event('offset:shot-rendered'))}
+function selectShot(index){
+ const changed=index!==activeShot;
+ readFields();
+ activeShot=index;
+ activeWaypoint=0;
+ render();
+ renderMap();
+ if(!changed||!map||!document.body.classList.contains('planner-studio'))return;
+ const points=getShot()?.route.filter(coordsOk);
+ if(!points?.length)return;
+ const bounds=L.latLngBounds(points);
+ if(bounds.getNorthEast().equals(bounds.getSouthWest())){
+  map.panTo(points[0],{animate:false});
+ }else{
+  map.fitBounds(bounds,{padding:[24,24],maxZoom:Math.max(18,map.getZoom()),animate:false});
+ }
+}
+function render(){const select=$('plan-select');select.replaceChildren(...plans.map(p=>{const el=document.createElement('option');el.value=p.id;el.textContent=p.name+(studioAdmin&&p.guestPlan?' (gjest)':'');return el}));select.value=current?.id||'';const mobile=$('mobile-shot');mobile.replaceChildren(...(current?.shots||[]).map((shot,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+(shot.name||'Untitled shot');return option}));mobile.value=String(activeShot);const list=$('shot-list');list.replaceChildren();current?.shots.forEach((shot,i)=>{const item=document.createElement('div');item.className='shot-item'+(i===activeShot?' active':'');const count=document.createElement('span');count.className='shot-count';count.textContent=shot.route.length+' pts';const n=document.createElement('span');n.className='shot-number';n.textContent=String(i+1).padStart(2,'0');const b=document.createElement('button');b.textContent=shot.name||'Untitled shot';b.onclick=()=>selectShot(i);item.append(n,b,count);addShotOrdering(item,i);list.append(item)});const shot=getShot();loading=true;for(const key of ['name','description','drone','lens','date','time'])$('shot-'+key).value=shot?.[key]??'';$('shot-time').value=shotTime(shot);$('pdf-closure-area').checked=shot?.pdfClosureArea!==false;loading=false;syncDateDisplay();syncLensControls();updateConeControls();updateStats();document.dispatchEvent(new Event('offset:shot-rendered'))}
 // Older plans used named periods; retain their existing preview clock values.
 function shotTime(shot=getShot()){
  const value=String(shot?.time||'');
@@ -931,7 +948,7 @@ $('pdf-closure-area').addEventListener('change',e=>{const shot=getShot();if(!sho
 $('shot-date').addEventListener('change',syncDateDisplay);
 $('shot-date').addEventListener('input',syncDateDisplay);
 $('plan-select').onchange=e=>selectPlan(e.target.value);
-$('mobile-shot').onchange=e=>{readFields();activeShot=Number(e.target.value)||0;activeWaypoint=0;render();renderMap()};
+$('mobile-shot').onchange=e=>selectShot(Number(e.target.value)||0);
 $('mobile-add-shot').onclick=()=>$('add-shot').click();
 $('new-plan').onclick=()=>{const name=prompt('Name the new drone plan','Untitled plan');if(name?.trim())createPlan(name.trim().slice(0,120))};
 $('rename-plan').onclick=()=>{if(!current)return;const name=prompt('Plan name',current.name);if(name?.trim()){current.name=name.trim().slice(0,120);render();scheduleSave()}};
