@@ -53,8 +53,10 @@ def ships(south, west, north, east):
 
 
 def observations(layer, lat, lon):
-    dy = .035
-    dx = min(.35, dy / max(.1, math.cos(math.radians(lat))))
+    # Aircraft cross a city in minutes. Match their filter to the provider's
+    # 30-nautical-mile search; surface traffic stays local to the shot.
+    dy = {"aircraft": 30 * 1.852 / 111.2, "ship": .135}.get(layer, .035)
+    dx = dy / max(.01, math.cos(math.radians(lat)))
     south, west = max(-90, lat-dy), max(-180, lon-dx)
     north, east = min(90, lat+dy), min(180, lon+dx)
     box = dict(minLat=south, minLon=west, maxLat=north, maxLon=east)
@@ -77,7 +79,8 @@ def observations(layer, lat, lon):
     elif layer == "ship":
         rows = ships(south, west, north, east)
     elif layer == "aircraft" or not os.environ.get("SAFESKY_API_KEY"):
-        data = fetch(f"https://api.adsb.lol/v2/point/{lat:.3f}/{lon:.3f}/5")
+        radius_nm = 30 if layer == "aircraft" else 5
+        data = fetch(f"https://api.adsb.lol/v2/point/{lat:.3f}/{lon:.3f}/{radius_nm}")
         now = data["now"]
         if now > 100_000_000_000:
             now /= 1000
