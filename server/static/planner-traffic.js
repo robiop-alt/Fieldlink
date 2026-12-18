@@ -47,6 +47,17 @@
     const t = track.duration ? Math.max(0, Math.min(1, (time-track.start)/track.duration)) : 1;
     return [a.lat+(b.lat-a.lat)*t, a.lon+(b.lon-a.lon)*t, (a.alt||0)+((b.alt||0)-(a.alt||0))*t];
   }
+  const asset = (kind, extension) => '/static/traffic/'+kind+'.'+extension;
+  function modelKind(feed, row) {
+    return feed.id==='aircraft' && ['helicopter','light-plane'].includes(row.kind) ? row.kind : feed.id;
+  }
+  function travelHeading(previous, row, fallback) {
+    if (Number.isFinite(row.heading)) return row.heading;
+    if (!previous) return fallback;
+    const east=(row.lon-previous.lon)*Math.cos(row.lat*Math.PI/180);
+    const north=row.lat-previous.lat;
+    return Math.hypot(east,north)>0.000025 ? Math.atan2(east,north)*180/Math.PI : fallback;
+  }
   function draw(feed, now) {
     const viewer = window.OFFSETPlannerPresentation?.viewer();
     for (const [id, track] of feed.tracks) {
@@ -56,16 +67,29 @@
       const [lat, lon, alt] = position(track, now);
       const moved = lat!==track.lat || lon!==track.lon || alt!==track.alt;
       if (moved) track.marker.setLatLng([lat,lon]);
-      if (viewer && (moved || track.viewer!==viewer || !viewer.entities.contains(track.entity))) {
+      const turned = track.heading!==track.drawnHeading;
+      const changedModel = track.kind!==track.drawnKind;
+      if (turned) track.icon.style.transform='rotate('+track.heading+'deg)';
+      if (changedModel) track.icon.src=asset(track.kind,'png');
+      const resumed=viewer && !track.visible3d;
+      track.visible3d=!!viewer;
+      if (viewer && (resumed || moved || turned || changedModel || track.viewer!==viewer || !viewer.entities.contains(track.entity))) {
         const C = window.Cesium;
         const point = C.Cartesian3.fromDegrees(lon,lat,alt);
+        const orientation=C.Transforms.headingPitchRollQuaternion(point,
+          new C.HeadingPitchRoll(C.Math.toRadians(track.heading-90),0,0));
         if (track.viewer!==viewer || !viewer.entities.contains(track.entity)) {
           track.viewer = viewer;
-          track.entity = viewer.entities.add({name:track.title,position:point,
-            point:{pixelSize:9,color:C.Color.fromCssColorString(feed.color),outlineColor:C.Color.BLACK,
-              outlineWidth:1,heightReference:track.latest.alt==null?C.HeightReference.CLAMP_TO_GROUND:C.HeightReference.NONE}});
-        } else track.entity.position = point;
+          track.entity = viewer.entities.add({name:track.title,position:point,orientation,
+            model:{uri:asset(track.kind,'glb'),minimumPixelSize:18,maximumScale:feed.id==='scooter'||feed.id==='drone'?8:2,
+              heightReference:track.latest.alt==null?C.HeightReference.CLAMP_TO_GROUND:C.HeightReference.NONE}});
+        } else {
+          if (resumed || moved) track.entity.position = point;
+          track.entity.orientation = orientation;
+          if (resumed || changedModel) track.entity.model.uri=asset(track.kind,'glb');
+        }
       }
+      track.drawnHeading=track.heading; track.drawnKind=track.kind;
       track.lat=lat; track.lon=lon; track.alt=alt;
     }
   }
@@ -81,6 +105,8 @@
           track.previous={lat,lon,alt};
           track.start=now;
           track.duration=(feed.id==='scooter' || gap>2.5*feed.interval) ? 0 : Math.min(gap,feed.interval);
+          track.heading=travelHeading(track.latest,row,track.heading);
+          track.kind=modelKind(feed,row);
           track.latest = row;
         }
         continue;
@@ -88,9 +114,15 @@
       const title = feed.name+' · '+row.label;
       const tip = document.createElement('span');
       tip.textContent = title;
-      const marker = L.circleMarker([row.lat,row.lon],{radius:5,color:'#19212a',weight:1,
-        fillColor:feed.color,fillOpacity:1,bubblingMouseEvents:false}).bindTooltip(tip).addTo(map);
-      feed.tracks.set(row.id,{previous:row,latest:row,marker,title});
+      const kind=modelKind(feed,row), heading=travelHeading(null,row,0);
+      const icon=document.createElement('img');
+      icon.alt=''; icon.width=30; icon.height=30;
+      icon.style.cssText='display:block;max-width:none;filter:drop-shadow(0 0 1px white) drop-shadow(0 1px 1px #19212a)';
+      icon.src=asset(kind,'png');
+      const marker=L.marker([row.lat,row.lon],{icon:L.divIcon({html:icon,className:'traffic-vehicle',
+        iconSize:[30,30],iconAnchor:[15,15]}),keyboard:false,bubblingMouseEvents:false})
+        .bindTooltip(tip).addTo(map);
+      feed.tracks.set(row.id,{previous:row,latest:row,marker,title,icon,kind,heading});
     }
     for (const [id,track] of feed.tracks) if (!seen.has(id)) {
       remove(track); feed.tracks.delete(id);
