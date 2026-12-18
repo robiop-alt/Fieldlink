@@ -683,6 +683,28 @@ def planner_population(request: Request, south: float, west: float, north: float
         raise HTTPException(503, 'SSB data temporarily unavailable')
     return JSONResponse(result, headers={'Cache-Control': 'private, max-age=300'})
 
+@app.get('/api/studio/traffic/{layer}')
+def studio_traffic(layer: str, request: Request, lat: float, lon: float):
+    require_studio('', request)
+    from planner_traffic import FEEDS, observations
+    from urllib.error import HTTPError
+    if layer not in FEEDS or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise HTTPException(422, 'Invalid traffic layer or position')
+    try:
+        rows = observations(layer, lat, lon)
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise HTTPException(429, 'Provider rate limit reached')
+        raise HTTPException(502, 'Traffic provider unavailable')
+    except Exception:
+        raise HTTPException(502, 'Traffic provider unavailable')
+    source = 'SafeSky' if layer == 'drone' and os.environ.get('SAFESKY_API_KEY') else 'adsb.lol (ODbL)'
+    if layer in ('bus', 'tram', 'scooter'):
+        source = 'Entur'
+    elif layer == 'ship':
+        source = 'Kystverket'
+    return JSONResponse({'rows': rows, 'source': source}, headers={'Cache-Control': 'private, no-store'})
+
 @app.get('/api/admin/planner/zones')
 def planner_drone_geozones(request: Request, south: float, west: float, north: float, east: float,
                           x_admin_key: str = Header(default='')):
