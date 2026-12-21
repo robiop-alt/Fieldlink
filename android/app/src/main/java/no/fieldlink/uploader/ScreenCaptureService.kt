@@ -111,7 +111,7 @@ class ScreenCaptureService : Service() {
             val image=try { source.acquireLatestImage() }catch(_:Exception){null}?:return@setOnImageAvailableListener
             try {
                 val now=System.currentTimeMillis()
-                if(now-lastAttempt<5000L || !busy.compareAndSet(false,true))return@setOnImageAvailableListener
+                if(now-lastAttempt<CameraDelivery.SAMPLE_INTERVAL_MS || !busy.compareAndSet(false,true))return@setOnImageAvailableListener
                 lastAttempt=now
                 val captureTick=android.os.SystemClock.elapsedRealtime()
                 if(!MetadataCaptureGate.allowFrame(captureTick)) {
@@ -119,6 +119,7 @@ class ScreenCaptureService : Service() {
                     return@setOnImageAvailableListener
                 }
                 if(PilotForeground.permissionGranted(this) && !PilotForeground.isPilotVisible(this)) {
+                    lastReadingDetails="Reading paused. DJI Pilot is not detected in the foreground."
                     busy.set(false)
                     return@setOnImageAvailableListener
                 }
@@ -127,12 +128,13 @@ class ScreenCaptureService : Service() {
                 }
                 val stride=plane.pixelStride
                 if(stride!=4) { busy.set(false);return@setOnImageAvailableListener }
-                val bitmapWidth=width+plane.rowStride/stride-width
+                val bitmapWidth=plane.rowStride/stride
                 val padded=Bitmap.createBitmap(bitmapWidth,height,Bitmap.Config.ARGB_8888)
                 plane.buffer.rewind()
                 padded.copyPixelsFromBuffer(plane.buffer)
-                val bitmap=Bitmap.createBitmap(padded,0,0,width,height)
-                padded.recycle()
+                val bitmap=if(bitmapWidth==width) padded else {
+                    Bitmap.createBitmap(padded,0,0,width,height).also { if(it!==padded)padded.recycle() }
+                }
                 val capturedAt=System.currentTimeMillis()
                 recognizer.process(InputImage.fromBitmap(bitmap,0))
                     .addOnSuccessListener { result ->
@@ -155,11 +157,18 @@ class ScreenCaptureService : Service() {
                         val values=if(hud.isNotEmpty())hud else CameraSettingsStore.parse(result.text)
                         CameraSettingsStore.observeValues(this,values,capturedAt)
                     }
+                    .addOnFailureListener { error ->
+                        if(MetadataCaptureGate.allowFrame(captureTick))
+                            lastReadingDetails="OCR failed: "+error.javaClass.simpleName
+                    }
                     .addOnCompleteListener {
                         bitmap.recycle()
                         busy.set(false)
                     }
-            }catch(_:Exception) { busy.set(false) }
+            }catch(error:Exception) {
+                lastReadingDetails="Screen capture failed: "+error.javaClass.simpleName
+                busy.set(false)
+            }
             finally { image.close() }
         },Handler(worker!!.looper))
         display=proj.createVirtualDisplay("OFFSET camera settings",width,height,metrics.densityDpi,
