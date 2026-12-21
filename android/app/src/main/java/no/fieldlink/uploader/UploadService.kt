@@ -41,6 +41,7 @@ class UploadService : Service() {
     private val fileStability=FileStabilityTracker()
     private val previewWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
     private val auxiliaryWorker=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val cameraWorker=java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
     private val incomingBusy=java.util.concurrent.atomic.AtomicBoolean(false)
     private val auxiliaryHttp=OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS)
         .readTimeout(10,TimeUnit.SECONDS).writeTimeout(10,TimeUnit.SECONDS)
@@ -75,6 +76,7 @@ class UploadService : Service() {
     override fun onDestroy() {
         running=false
         previewWorker.shutdown()
+        cameraWorker.shutdown()
         auxiliaryWorker.shutdown() // finish already queued best-effort attachments
         super.onDestroy()
     }
@@ -597,46 +599,70 @@ class UploadService : Service() {
         lowFile?.delete()
         val clipId=result.optString("clip_id")
         if(clipId.isNotBlank()) {
-            val cameraReading=runCatching {
-                CameraSettingsStore.bind(this,sessionProject,doc.uri.toString(),doc.lastModified())
-            }.getOrNull()
-            // The video is verified. Optional requests must not delay the next clip.
-            runCatching { auxiliaryWorker.execute {
-                sendCameraSettings(doc,clipId,cameraReading)
-                sendDjiThumbnail(doc,clipId)
+            // Neither OCR nor a slow thumbnail request should block the next video.
+            runCatching { cameraWorker.execute {
+                runCatching {
+                    attachCameraSettings(clipId,doc.name ?: "clip",doc.uri.toString(),doc.lastModified())
+                }.onFailure { cameraStatus("Cannot read clip details: "+it.javaClass.simpleName) }
             } }
+            runCatching { auxiliaryWorker.execute { sendDjiThumbnail(doc,clipId) } }
         }
     }
 
-    /**
-     * Only link a camera reading if at least two identical DJI Pilot OCR samples
-     * match this file's close/last-modified time. Never use proxy ffprobe fields.
-     * A missing or ambiguous reading leaves the review chips empty.
-     */
-    private fun sendCameraSettings(doc:DocumentFile,clipId:String,reading:Pair<Map<String,String>,Long>?) {
-        try {
-            val matched=reading?:run {
-                prefs.edit().putString("metadata_last_delivery","No matching camera reading for "+(doc.name ?: "clip")+"\n"+CameraSettingsStore.matchFailureDetails(this,sessionProject,doc.lastModified())).apply()
-                return
+    private fun cameraStatus(message:String) {
+        prefs.edit().putString("metadata_last_delivery",message).apply()
+    }
+
+    private fun attachCameraSettings(clipId:String,name:String,uri:String,modified:Long,secondCheck:Boolean=false) {
+        val matched=CameraSettingsStore.bind(this,sessionProject,uri,modified)
+        if(matched==null) {
+            // Allow in-flight OCR to finish. Never widen the original file time window.
+            if(!secondCheck && !cameraWorker.isShutdown) {
+                cameraStatus("Waiting for camera readings for "+name)
+                cameraWorker.schedule({
+                    runCatching { attachCameraSettings(clipId,name,uri,modified,true) }
+                        .onFailure { cameraStatus("Camera matching failed: "+it.javaClass.simpleName) }
+                    Unit
+                },4,TimeUnit.SECONDS)
+            } else {
+                cameraStatus("No matching camera reading for "+name+"\n"+
+                    CameraSettingsStore.matchFailureDetails(this,sessionProject,modified))
             }
-            val (values,observedAt)=matched
-            val payload=JSONObject()
-                .put("project_id",sessionProject)
-                .put("observed_at",observedAt/1000L)
-                .put("values",JSONObject(values))
-                .toString().toRequestBody("application/json".toMediaType())
-            val request=Request.Builder()
-                .url("$sessionBase/api/device/clips/$clipId/camera-metadata")
-                .header("X-Device-Token",sessionToken)
-                .put(payload).build()
-            // Camera metadata is best-effort, independent of verified video delivery.
-            auxiliaryHttp.newCall(request).execute().use { response ->
-                prefs.edit().putString("metadata_last_delivery",if(response.isSuccessful)
-                    "Attached to "+(doc.name ?: "clip") else "Server rejected camera fields: HTTP ${response.code}").apply()
-            }
-        }catch(_:Exception) {
-            // Never delay or roll back a successfully verified video upload.
+            return
         }
+        val (values,observedAt)=matched
+        val payload=JSONObject()
+            .put("project_id",sessionProject)
+            .put("observed_at",observedAt/1000L)
+            .put("values",JSONObject(values))
+            .toString().toRequestBody("application/json".toMediaType())
+        val request=Request.Builder()
+            .url("$sessionBase/api/device/clips/$clipId/camera-metadata")
+            .header("X-Device-Token",sessionToken)
+            .put(payload).build()
+        sendCameraSettings(request,name,0)
+    }
+
+    private fun sendCameraSettings(request:Request,name:String,attempt:Int) {
+        val status=try {
+            auxiliaryHttp.newCall(request).execute().use { it.code }
+        } catch(_:java.io.IOException) { null }
+        if(status!=null && status in 200..299) {
+            cameraStatus("Attached to "+name)
+            return
+        }
+        val reason=status?.let { "HTTP $it" } ?: "network error"
+        val delay=CameraDelivery.retrySeconds(attempt,status)
+        if(delay!=null && !cameraWorker.isShutdown) {
+            try {
+                cameraStatus("Camera fields for $name: $reason. Retrying in ${delay}s.")
+                cameraWorker.schedule({ sendCameraSettings(request,name,attempt+1) },delay,TimeUnit.SECONDS)
+                return
+            } catch(_:java.util.concurrent.RejectedExecutionException) {
+                // The service stopped while this request was in flight.
+            }
+        }
+        cameraStatus("Camera fields for $name failed: $reason after ${attempt+1} attempt(s).")
     }
 
     private fun sha256(uri:Uri):String? = try {

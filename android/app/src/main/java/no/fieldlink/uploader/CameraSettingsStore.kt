@@ -66,7 +66,8 @@ object CameraSettingsStore {
         }
         retained.put(JSONObject().put("project",project).put("time",whenMs)
             .put("values",JSONObject(values)))
-        while(retained.length()>120)retained.remove(0)
+        // Preserve ten minutes of history at the faster capture rate.
+        while(retained.length()>600_000L/CameraDelivery.SAMPLE_INTERVAL_MS)retained.remove(0)
         prefs.edit().putString(KEY,retained.toString()).apply()
     }
 
